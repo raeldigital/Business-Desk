@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+:root {
+  --refinery-navy: #1e2235;
+  --refinery-navy-deep: #131624;
+  --refinery-gold: #c59b47;
+  --refinery-gold-light: #dcba6a;
+  --refinery-bronze: #5a3e28;
+  --background: #f7f8fa;
+  --foreground: #141726;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-refinery-navy: var(--refinery-navy);
+  --color-refinery-navy-deep: var(--refinery-navy-deep);
+  --color-refinery-gold: var(--refinery-gold);
+  --color-refinery-gold-light: var(--refinery-gold-light);
+  --color-refinery-bronze: var(--refinery-bronze);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* Clean print / 1-click PDF report styles ($0 PDF export) */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+}
