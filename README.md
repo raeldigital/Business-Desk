@@ -1,6 +1,8 @@
-# The Refinery Work System
+# Business Desk
 
-Organizational work system and post-consultation business management platform built for **The Refinery** (*Transformation*) and the businesses it consults.
+> **By The Refinery** — Multi-tenant business operations, accountability, sales health, and daily management platform for any business in any industry.
+
+See **[PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md)** for the full developer blueprint, exact formulas, role dashboards, escalation rules, data entities, and V1 → V2 → V3 build order.
 
 ## Quick Start (Local Development)
 
@@ -9,16 +11,15 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`:
-- **Public Landing Page (`/`)**: Displays The Refinery Work System overview and instant role preview cards. Once signed in, visiting `/` automatically takes you straight into `/workspace` (use `/?public=1` to view the public landing page while signed in).
-- **Sign In / Create Business Account (`/login`)**: Create an isolated Business Owner account or test any of the 5 seeded roles (including Founder multi-role `CEO + Sales Lead + CKO`).
-- **Workspace (`/workspace`)**: Full role-filtered work system, red-flag escalation engine, mobile-first Business Owner BMS, and Sales vs. Installment Payments ledger.
+Open `http://localhost:3000`.
 
-## Connecting Live Supabase & Custom Domain ($0 Free-Tier Stack)
+## Current State
 
-1. Copy `.env.example` to `.env.local` and paste your Supabase project URL and publishable key.
-2. Open your Supabase SQL Editor and run `supabase/migrations/0001_refinery_work_system.sql`.
-3. Push to GitHub and import into **Vercel (Free Hobby Tier)**, then attach your custom domain.
-4. *(Optional)* Connect **Resend Free Tier** (3,000 emails/month) as Custom SMTP in Supabase Auth to send notifications from your custom domain email at $0/month.
+- Next.js 16 (App Router, TypeScript) + Tailwind CSS v4 + Supabase SSR scaffold is in place with The Refinery brand identity (`public/brand/logo.jpg`).
+- **Next step:** Refactor and implement **Business Desk Version 1** following the roadmap in `PROJECT_CONTEXT.md` (4-step business onboarding, worker invites, daily closing check-ins, escalation flags, Sales Health formula, expenses/cash/profit, and Supabase RLS).
 
-See [PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md) for full architecture and living project context.
+## Connecting Live Supabase & Custom Domain
+
+1. Copy `.env.example` to `.env.local` and add your Supabase project URL and publishable key.
+2. Run the SQL migration in `supabase/migrations/` inside your Supabase SQL Editor.
+3. Import this repo into **Vercel (Free Hobby Tier)** and attach your custom domain.
