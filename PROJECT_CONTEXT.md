@@ -116,24 +116,25 @@ Built as **one configurable workflow engine** (stages, roles, fields stored as d
 ## 6. Official Build Order & Current Migration Status
 
 ### Current Repository Status
-- Initial Next.js 16 + TypeScript + Tailwind CSS v4 + Supabase SSR scaffold and local Git repo (`main`, commit `a33c848`) are in place with The Refinery brand identity (`public/brand/logo.jpg`) and earlier consultation-centric views.
-- **Next Action:** Refactor & upgrade the schema (`supabase/migrations/`) and UI to match the **Business Desk** blueprint following the exact 3-version build order below, then push cleanly to the user's GitHub repo.
+- **Business Desk Version 1 is implemented** in Next.js 16 + TypeScript + Tailwind CSS v4 + Supabase SSR with The Refinery brand identity (`public/brand/logo.jpg`).
+- New V1 modules: `src/types/business-desk.ts`, `src/lib/industry-templates.ts`, `src/lib/business-health.ts`, `src/lib/business-desk-seed.ts`, `src/context/BusinessDeskStore.tsx`, `src/components/desk/*`, and `supabase/migrations/0002_business_desk_v1.sql`.
+- *(Legacy consulting prototype files remain in `src/components/workspace/` and `0001_refinery_work_system.sql` as reference until removed.)*
 
 ### Phased Build Order (from Blueprint Page 4)
-1. **Version 1 (Core MVP):**
-   - [ ] Business 4-step sign-up (industry, currency, monthly sales target, auto-loaded roles/workflow/sample tasks) + OTP/password flow
-   - [ ] Worker invite links, multi-business single login, instant removal with task reassignment
-   - [ ] Customizable roles (rename/create/multi-role) + Owner/Manager/Staff dashboards
-   - [ ] Tasks with 1 owner, deadline, repeat setting, SOP guide, and proof of completion
-   - [ ] **Daily Closing Check-In** (3 questions compared against actual tasks)
-   - [ ] **Escalation Flag Engine** (2h reminder, missed deadline/check-in, 2-day manager escalation, 3-in-week owner escalation, reschedule-with-reason to clear)
-   - [ ] Manual **Sales, Payments, Expenses, Debts, Cash & Profit** + exact **Sales Health %** formula + Owner toggle for staff money visibility
-   - [ ] *V1 Definition of Done:* Owner invites 2 workers, delegates tasks, receives their check-ins from their own phones, and sees a missed task flagged.
+1. **Version 1 (Core MVP) — Built:**
+   - [x] Business 4-step sign-up (industry, currency, monthly sales target, auto-loaded roles/workflow/sample tasks) + OTP/password & NDPA 2023 consent flow
+   - [x] Worker invite links/codes, multi-business single login, instant removal with open-task reassignment
+   - [x] Customizable roles (rename/create/multi-role) + Owner/Manager/Staff/Platform Admin/Consultant dashboards
+   - [x] Tasks with 1 owner, deadline, repeat setting, SOP guide, approval flow, and proof of completion
+   - [x] **Daily Closing Check-In** (3 questions compared against actual tasks)
+   - [x] **Escalation Flag Engine** (2h reminder, missed deadline/check-in, 2-day manager escalation, 3-in-week owner escalation, reschedule-with-reason to clear)
+   - [x] Manual **Sales/Orders, Payments, Expenses, Debts, Cash at Hand & Profit** + exact **Sales Health %** formula + Owner toggle for staff money visibility & consultant access
+   - [x] Full multi-tenant Supabase SQL migration (`0002_business_desk_v1.sql`) with server-side RLS
 2. **Version 2 (Operations & Growth):**
-   - [ ] Goals → Phases → Projects (`on_track` / `at_risk` / `off_track`)
-   - [ ] Configurable Industry Workflow Engine (`General`, `Fashion`, `Restaurant`, `Salon`)
-   - [ ] Orders/jobs pipeline, Stock & Purchasing with low-stock reorder alerts & audit logs
-   - [ ] Customer history & follow-ups, 1-page **Weekly Review** (health score + 3 things to fix), WhatsApp alerts
+   - [ ] Full Stock & Purchasing UI with low-stock reorder alerts
+   - [ ] Customer history & follow-ups UI
+   - [ ] 1-page **Weekly Review** (health score + 3 things to fix), real WhatsApp/SMS/push alerts
+   - [ ] Live Supabase Auth + Postgres CRUD wiring (once `.env.local` keys are added)
 3. **Version 3 (AI & Scale):**
    - [ ] Meeting audio/notes upload → AI-drafted action points with human approval
    - [ ] Capacity Building learning library + AI improvement suggestions

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { RefineryProvider } from "@/context/RefineryStore";
+import { BusinessDeskProvider } from "@/context/BusinessDeskStore";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "The Refinery Work System | Transformation & Business Execution",
+  title: "Business Desk | By The Refinery Transformation",
   description:
-    "Organizational work system and post-consultation business management platform for The Refinery and the businesses it consults.",
+    "Track your business work, daily check-ins, escalation flags, sales health, orders, expenses, and team responsibilities — built for any industry.",
 };
 
 export default function RootLayout({
@@ -30,7 +30,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[#F7F8FA] text-[#141726]">
-        <RefineryProvider>{children}</RefineryProvider>
+        <BusinessDeskProvider>{children}</BusinessDeskProvider>
       </body>
     </html>
   );
