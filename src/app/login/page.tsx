@@ -35,11 +35,13 @@ function LoginInner() {
     supabaseReady,
     currentUser,
     signInWithPassword,
+    resetPasswordForEmail,
     registerBusiness4Step,
     acceptWorkerInvite,
   } = useBusinessDesk();
 
   const [busy, setBusy] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
 
@@ -209,7 +211,7 @@ function LoginInner() {
           </div>
         )}
 
-        {tab === "signin" && (
+        {tab === "signin" && !forgotMode && (
           <form onSubmit={handleSignIn} className="space-y-4">
             <div>
               <h1 className="text-xl font-bold text-[#1E2235]">
@@ -234,9 +236,22 @@ function LoginInner() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(true);
+                    setError("");
+                    setInfo("");
+                  }}
+                  className="text-[11px] font-semibold text-[#9A7428] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <input
                 type="password"
                 required
@@ -253,6 +268,52 @@ function LoginInner() {
             >
               {busy ? "Signing In..." : "Sign In"}
               <ArrowRight className="w-4 h-4 text-[#DCBA6A]" />
+            </button>
+          </form>
+        )}
+
+        {tab === "signin" && forgotMode && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError("");
+              setInfo("");
+              setBusy(true);
+              const res = await resetPasswordForEmail(loginEmail);
+              setBusy(false);
+              if (!res.ok) setError(res.error || "Could not send reset email.");
+              else {
+                setInfo("Reset link sent! Check your email inbox.");
+                setForgotMode(false);
+              }
+            }}
+            className="space-y-4"
+          >
+            <h1 className="text-xl font-bold text-[#1E2235]">Reset Password</h1>
+            <p className="text-xs text-slate-500">
+              Enter your email address and we&rsquo;ll send you a reset link.
+            </p>
+            <input
+              type="email"
+              required
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+              placeholder="you@company.com"
+              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-3.5 rounded-xl bg-[#1E2235] text-white font-bold text-sm disabled:opacity-60"
+            >
+              {busy ? "Sending..." : "Send Reset Link"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setForgotMode(false)}
+              className="w-full text-xs text-slate-500 hover:underline"
+            >
+              Back to Sign In
             </button>
           </form>
         )}
@@ -359,7 +420,11 @@ function LoginInner() {
                   <span>
                     I consent to Business Desk storing my business and staff
                     records strictly inside our isolated private workspace in
-                    line with the <strong>Nigeria Data Protection Act 2023</strong>.
+                    line with the{" "}
+                    <Link href="/privacy" className="underline font-bold text-[#1E2235]">
+                      Nigeria Data Protection Act 2023
+                    </Link>
+                    .
                   </span>
                 </label>
                 <div className="flex gap-2">

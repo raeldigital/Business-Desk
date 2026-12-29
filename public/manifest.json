@@ -1,0 +1,16 @@
+{
+  "name": "Business Desk by The Refinery",
+  "short_name": "Business Desk",
+  "description": "Phone-first business operations, daily check-ins, escalation flags, and live sales health.",
+  "start_url": "/workspace",
+  "display": "standalone",
+  "background_color": "#131624",
+  "theme_color": "#1E2235",
+  "icons": [
+    {
+      "src": "/brand/logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

@@ -209,9 +209,12 @@ function LandingInner() {
             <span className="inline-flex items-center gap-1">
               <Users className="w-3.5 h-3.5" /> Multi-business single login
             </span>
-            <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> NDPA 2023 compliant
-            </span>
+            <Link
+              href="/privacy"
+              className="inline-flex items-center gap-1 hover:text-white underline"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> NDPA 2023 Privacy Policy
+            </Link>
           </div>
         </div>
       </footer>

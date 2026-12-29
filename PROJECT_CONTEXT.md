@@ -122,7 +122,13 @@ Built as **one configurable workflow engine** (stages, roles, fields stored as d
   - `src/lib/industry-templates.ts` — Add a new industry (e.g., Clinic, Logistics, Retail) by adding 1 object entry.
   - `src/lib/supabase/db.ts` — Centralized typed Postgres mappers & parallel snapshot loader.
   - `src/lib/business-health.ts` — Pure, testable functions for Sales Health % & 4-tier Escalation Flags.
-  - `supabase/migrations/0002_business_desk_v1.sql` — Hardened RLS (including `owner_id` onboarding fix, coworker profile visibility, and `accept_business_invite` RPC).
+- **Launch-Hardened Extras:**
+  - `supabase/seed.sql` — Starter `public.lessons` seed aligned with `0002_business_desk_v1.sql`.
+  - `src/app/workspace/page.tsx` — Post-email-confirmation onboarding fallback if a signed-in user has 0 businesses.
+  - `src/app/reset-password/page.tsx` + `"Forgot password?"` flow on `/login`.
+  - `public/manifest.json` — Installable phone-first PWA manifest.
+  - `src/app/privacy/page.tsx` — NDPA 2023 privacy & data protection notice.
+  - Global dismissible error banner in `DeskShell` for weak-internet/RLS errors.
 
 ### Phased Build Order (from Blueprint Page 4)
 1. **Version 1 (Core MVP) — Complete:**

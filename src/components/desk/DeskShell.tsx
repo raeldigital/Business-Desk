@@ -33,6 +33,8 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
     activeRoles,
     liveFlags,
     loadingData,
+    lastError,
+    clearError,
     refreshWorkspace,
     signOut,
   } = useBusinessDesk();
@@ -131,6 +133,12 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
             <Globe className="w-3.5 h-3.5" />
             Landing Page
           </Link>
+          <Link
+            href="/privacy"
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/5"
+          >
+            NDPA Privacy Policy
+          </Link>
           <button
             onClick={async () => {
               await signOut();
@@ -201,6 +209,17 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
         </header>
 
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10 max-w-6xl w-full mx-auto">
+          {lastError && (
+            <div className="mb-4 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-800 flex items-center justify-between gap-3">
+              <span className="font-medium">{lastError}</span>
+              <button
+                onClick={clearError}
+                className="font-bold underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {children}
         </main>
 

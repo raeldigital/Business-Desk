@@ -89,6 +89,10 @@ interface BusinessDeskContextValue extends WorkspaceSnapshot {
   hydrated: boolean;
   supabaseReady: boolean;
   loadingData: boolean;
+  authUserId: string | null;
+  authEmail: string | null;
+  lastError: string | null;
+  clearError: () => void;
   activeBusiness: Business | null;
   accessibleBusinesses: Business[];
   activeMembership: Membership | null;
@@ -103,7 +107,17 @@ interface BusinessDeskContextValue extends WorkspaceSnapshot {
 
   // Production Supabase Auth
   signInWithPassword: (email: string, password: string) => Promise<ActionResult>;
+  resetPasswordForEmail: (email: string) => Promise<ActionResult>;
+  updatePassword: (newPassword: string) => Promise<ActionResult>;
   registerBusiness4Step: (input: RegisterBusinessInput) => Promise<ActionResult>;
+  provisionFirstBusiness: (input: {
+    ownerName: string;
+    businessName: string;
+    industry: IndustryKey;
+    currency: string;
+    monthlySalesTarget: number;
+  }) => Promise<ActionResult>;
+  redeemInviteForCurrentUser: (fullName: string, token: string) => Promise<ActionResult>;
   acceptWorkerInvite: (
     fullName: string,
     email: string,
@@ -243,11 +257,15 @@ export function BusinessDeskProvider({
 
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot>(EMPTY_SNAPSHOT);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [lastError, setLastError] = useState<string | null>(null);
   const [activeBusinessId, setActiveBusinessIdState] = useState<string | null>(
     null
   );
   const [hydrated, setHydrated] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
+
+  const clearError = useCallback(() => setLastError(null), []);
 
   const loadForUser = useCallback(
     async (uid: string | null) => {
@@ -260,6 +278,13 @@ export function BusinessDeskProvider({
       try {
         const data = await fetchWorkspaceSnapshot(sb, uid);
         setSnapshot(data);
+        setLastError(null);
+      } catch (err) {
+        setLastError(
+          err instanceof Error
+            ? err.message
+            : "Network error loading workspace. Check your internet connection and tap Sync."
+        );
       } finally {
         setLoadingData(false);
         setHydrated(true);
@@ -278,12 +303,14 @@ export function BusinessDeskProvider({
       if (!mounted) return;
       const uid = data.user?.id ?? null;
       setAuthUserId(uid);
+      setAuthEmail(data.user?.email ?? null);
       void loadForUser(uid);
     });
 
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
       const uid = session?.user?.id ?? null;
       setAuthUserId(uid);
+      setAuthEmail(session?.user?.email ?? null);
       void loadForUser(uid);
     });
 
@@ -408,10 +435,92 @@ export function BusinessDeskProvider({
         return { ok: false, error: error?.message || "Invalid email or password." };
       }
       setAuthUserId(data.user.id);
+      setAuthEmail(data.user.email ?? null);
       await loadForUser(data.user.id);
       return { ok: true };
     },
     [sb, loadForUser]
+  );
+
+  const resetPasswordForEmail = useCallback(
+    async (email: string): Promise<ActionResult> => {
+      if (!sb) return { ok: false, error: "Supabase is not configured yet." };
+      const redirectTo =
+        typeof window !== "undefined"
+          ? `${window.location.origin}/reset-password`
+          : undefined;
+      const { error } = await sb.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        { redirectTo }
+      );
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    },
+    [sb]
+  );
+
+  const updatePassword = useCallback(
+    async (newPassword: string): Promise<ActionResult> => {
+      if (!sb) return { ok: false, error: "Supabase is not configured yet." };
+      const { error } = await sb.auth.updateUser({ password: newPassword });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    },
+    [sb]
+  );
+
+  const provisionFirstBusiness = useCallback(
+    async (input: {
+      ownerName: string;
+      businessName: string;
+      industry: IndustryKey;
+      currency: string;
+      monthlySalesTarget: number;
+    }): Promise<ActionResult> => {
+      if (!sb || !authUserId) {
+        return { ok: false, error: "Please sign in first." };
+      }
+      try {
+        const bizId = await provisionBusinessInSupabase(sb, authUserId, {
+          ownerName: input.ownerName,
+          email: authEmail || "",
+          businessName: input.businessName,
+          industry: input.industry,
+          currency: input.currency,
+          monthlySalesTarget: input.monthlySalesTarget,
+        });
+        setActiveBusinessIdState(bizId);
+        await loadForUser(authUserId);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Could not set up business.",
+        };
+      }
+    },
+    [sb, authUserId, authEmail, loadForUser]
+  );
+
+  const redeemInviteForCurrentUser = useCallback(
+    async (fullName: string, token: string): Promise<ActionResult> => {
+      if (!sb || !authUserId) {
+        return { ok: false, error: "Please sign in first." };
+      }
+      await sb.from("desk_users").upsert({
+        id: authUserId,
+        full_name: fullName.trim() || "Team Member",
+        email_or_phone: authEmail || "",
+      });
+      const { data: bizId, error } = await sb.rpc("accept_business_invite", {
+        invite_token: token.trim(),
+      });
+      if (error) return { ok: false, error: error.message };
+      if (bizId) setActiveBusinessIdState(String(bizId));
+      await loadForUser(authUserId);
+      return { ok: true };
+    },
+    [sb, authUserId, authEmail, loadForUser]
   );
 
   const registerBusiness4Step = useCallback(
@@ -1208,6 +1317,10 @@ export function BusinessDeskProvider({
       hydrated,
       supabaseReady,
       loadingData,
+      authUserId,
+      authEmail,
+      lastError,
+      clearError,
       activeBusiness,
       accessibleBusinesses,
       activeMembership,
@@ -1219,7 +1332,11 @@ export function BusinessDeskProvider({
       refreshWorkspace,
       setActiveBusinessId: setActiveBusinessIdState,
       signInWithPassword,
+      resetPasswordForEmail,
+      updatePassword,
       registerBusiness4Step,
+      provisionFirstBusiness,
+      redeemInviteForCurrentUser,
       acceptWorkerInvite,
       signOut,
       inviteWorker,
@@ -1255,6 +1372,10 @@ export function BusinessDeskProvider({
       hydrated,
       supabaseReady,
       loadingData,
+      authUserId,
+      authEmail,
+      lastError,
+      clearError,
       activeBusiness,
       accessibleBusinesses,
       activeMembership,
@@ -1265,7 +1386,11 @@ export function BusinessDeskProvider({
       liveFlags,
       refreshWorkspace,
       signInWithPassword,
+      resetPasswordForEmail,
+      updatePassword,
       registerBusiness4Step,
+      provisionFirstBusiness,
+      redeemInviteForCurrentUser,
       acceptWorkerInvite,
       signOut,
       inviteWorker,
