@@ -4,6 +4,7 @@ import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -31,30 +32,36 @@ function LoginInner() {
   const [tab, setTab] = useState<"signin" | "onboard" | "invite">(initialTab);
   const {
     hydrated,
+    supabaseReady,
     currentUser,
-    signInByEmailOrPhone,
+    signInWithPassword,
     registerBusiness4Step,
-    acceptInviteDemo,
-    invites,
+    acceptWorkerInvite,
   } = useBusinessDesk();
 
-  // Sign in state
-  const [identifier, setIdentifier] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
 
-  // 4-step business onboarding state (Blueprint Page 1!)
+  // Sign in state
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+
+  // 4-step business onboarding state
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [ownerName, setOwnerName] = useState("");
-  const [emailOrPhone, setEmailOrPhone] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
   const [businessName, setBusinessName] = useState("");
-  const [otpCode, setOtpCode] = useState("482910");
-  const [password, setPassword] = useState("");
+  const [ownerPassword, setOwnerPassword] = useState("");
   const [ndpaConsent, setNdpaConsent] = useState(true);
   const [industry, setIndustry] = useState<IndustryKey>("fashion");
   const [currency, setCurrency] = useState("NGN");
   const [monthlyTarget, setMonthlyTarget] = useState("5000000");
 
-  // Invite accept state
+  // Worker invite acceptance state
+  const [inviteName, setInviteName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [invitePassword, setInvitePassword] = useState("");
   const [inviteToken, setInviteToken] = useState(params.get("code") || "");
 
   useEffect(() => {
@@ -63,10 +70,13 @@ function LoginInner() {
     }
   }, [hydrated, currentUser, router]);
 
-  const handleSignIn = (e: React.FormEvent) => {
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const res = signInByEmailOrPhone(identifier);
+    setInfo("");
+    setBusy(true);
+    const res = await signInWithPassword(loginEmail, loginPassword);
+    setBusy(false);
     if (!res.ok) {
       setError(res.error || "Sign in failed.");
       return;
@@ -74,29 +84,56 @@ function LoginInner() {
     router.push("/workspace");
   };
 
-  const handleCompleteOnboarding = () => {
-    if (!ownerName.trim() || !emailOrPhone.trim() || !businessName.trim()) {
-      setError("Please complete all required fields.");
-      setStep(1);
+  const handleCompleteOnboarding = async () => {
+    setError("");
+    setInfo("");
+    if (!ownerName.trim() || !ownerEmail.trim() || !businessName.trim() || ownerPassword.length < 6) {
+      setError("Enter your name, email, business name, and a password (min 6 characters).");
       return;
     }
-    registerBusiness4Step({
+    setBusy(true);
+    const res = await registerBusiness4Step({
       ownerName,
-      emailOrPhone,
+      email: ownerEmail,
+      password: ownerPassword,
       businessName,
       industry,
       currency,
       monthlySalesTarget: Number(monthlyTarget) || 0,
     });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error || "Could not create business.");
+      return;
+    }
+    if (res.needsEmailConfirmation) {
+      setInfo(
+        "Check your email to confirm your account, then sign in here to finish entering your dashboard."
+      );
+      setTab("signin");
+      return;
+    }
     router.push("/workspace");
   };
 
-  const handleAcceptInvite = (e: React.FormEvent) => {
+  const handleAcceptInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const res = acceptInviteDemo(inviteToken);
+    setInfo("");
+    setBusy(true);
+    const res = await acceptWorkerInvite(
+      inviteName,
+      inviteEmail,
+      invitePassword,
+      inviteToken
+    );
+    setBusy(false);
     if (!res.ok) {
-      setError(res.error || "Invalid invite code.");
+      setError(res.error || "Could not accept invite.");
+      return;
+    }
+    if (res.needsEmailConfirmation) {
+      setInfo("Confirm your email address first, then sign in with your invite code.");
       return;
     }
     router.push("/workspace");
@@ -119,6 +156,21 @@ function LoginInner() {
       <div className="max-w-xl w-full mx-auto my-6 bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 sm:p-8">
         <RefineryLogo variant="light" size="md" />
 
+        {!supabaseReady && (
+          <div className="mt-5 rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Supabase Environment Keys Required</p>
+              <p className="mt-0.5 text-amber-900">
+                Add <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
+                <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> to{" "}
+                <code>.env.local</code> (or Vercel Environment Variables) and run{" "}
+                <code>supabase/migrations/0002_business_desk_v1.sql</code>.
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-3 p-1 rounded-xl bg-slate-100 mt-6 mb-6 text-xs font-semibold">
           {(
             [
@@ -133,6 +185,7 @@ function LoginInner() {
               onClick={() => {
                 setTab(t.id);
                 setError("");
+                setInfo("");
               }}
               className={`py-2 rounded-lg transition-all ${
                 tab === t.id
@@ -150,49 +203,62 @@ function LoginInner() {
             {error}
           </div>
         )}
+        {info && (
+          <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-800 font-medium">
+            {info}
+          </div>
+        )}
 
         {tab === "signin" && (
           <form onSubmit={handleSignIn} className="space-y-4">
             <div>
               <h1 className="text-xl font-bold text-[#1E2235]">
-                Welcome back to Business Desk
+                Sign in to Business Desk
               </h1>
               <p className="text-xs text-slate-500 mt-1">
                 Owners, managers, and staff all sign in here and land directly on
-                their own dashboard.
+                their role dashboard.
               </p>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Email or Phone Number
+                Email Address
               </label>
               <input
-                type="text"
+                type="email"
                 required
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="zara@zarabello.ng or +2348091112233"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="you@company.com"
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#C59B47]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Enter your password"
                 className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#C59B47]"
               />
             </div>
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl bg-[#1E2235] text-white font-bold text-sm hover:bg-[#282E47] inline-flex items-center justify-center gap-2 min-h-[48px]"
+              disabled={busy}
+              className="w-full py-3.5 rounded-xl bg-[#1E2235] text-white font-bold text-sm hover:bg-[#282E47] inline-flex items-center justify-center gap-2 min-h-[48px] disabled:opacity-60"
             >
-              Sign In
+              {busy ? "Signing In..." : "Sign In"}
               <ArrowRight className="w-4 h-4 text-[#DCBA6A]" />
             </button>
-            <p className="text-[11px] text-slate-500 text-center">
-              Demo emails: <code>zara@zarabello.ng</code> ·{" "}
-              <code>tunde@zarabello.ng</code> · <code>musa@zarabello.ng</code> ·{" "}
-              <code>abiola@therefinery.co</code>
-            </p>
           </form>
         )}
 
         {tab === "onboard" && (
           <div className="space-y-5">
-            {/* 4-Step Progress Indicator */}
             <div className="flex items-center justify-between gap-2">
               {[1, 2, 3, 4].map((s) => (
                 <div key={s} className="flex-1">
@@ -227,12 +293,13 @@ function LoginInner() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Phone or Email *
+                    Work Email *
                   </label>
                   <input
-                    value={emailOrPhone}
-                    onChange={(e) => setEmailOrPhone(e.target.value)}
-                    placeholder="e.g. +2348012345678 or you@business.com"
+                    type="email"
+                    value={ownerEmail}
+                    onChange={(e) => setOwnerEmail(e.target.value)}
+                    placeholder="you@business.com"
                     className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
                   />
                 </div>
@@ -250,8 +317,8 @@ function LoginInner() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!ownerName.trim() || !emailOrPhone.trim() || !businessName.trim()) {
-                      setError("Enter your name, phone/email, and business name.");
+                    if (!ownerName.trim() || !ownerEmail.trim() || !businessName.trim()) {
+                      setError("Enter your name, email, and business name.");
                       return;
                     }
                     setError("");
@@ -259,7 +326,7 @@ function LoginInner() {
                   }}
                   className="w-full py-3 rounded-xl bg-[#1E2235] text-white font-bold text-sm"
                 >
-                  Continue to Verification →
+                  Continue to Password &amp; Privacy →
                 </button>
               </div>
             )}
@@ -268,35 +335,19 @@ function LoginInner() {
               <div className="space-y-3.5">
                 <h1 className="text-lg font-bold text-[#1E2235] flex items-center gap-2">
                   <KeyRound className="w-5 h-5 text-[#9A7428]" />
-                  Verify Code &amp; Set Password
+                  Create Password &amp; NDPA Consent
                 </h1>
-                <p className="text-xs text-slate-500">
-                  We simulated sending a 6-digit one-time code to{" "}
-                  <strong>{emailOrPhone}</strong>.
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      One-Time Code (OTP)
-                    </label>
-                    <input
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono tracking-widest"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Create Password
-                    </label>
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Min 6 chars"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Account Password (min 6 characters) *
+                  </label>
+                  <input
+                    type="password"
+                    value={ownerPassword}
+                    onChange={(e) => setOwnerPassword(e.target.value)}
+                    placeholder="Choose a strong password"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                  />
                 </div>
                 <label className="flex items-start gap-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 cursor-pointer">
                   <input
@@ -306,9 +357,9 @@ function LoginInner() {
                     className="mt-0.5 accent-[#1E2235]"
                   />
                   <span>
-                    I consent to Business Desk processing my business and staff
-                    data strictly inside our private workspace in line with the{" "}
-                    <strong>Nigeria Data Protection Act 2023</strong>.
+                    I consent to Business Desk storing my business and staff
+                    records strictly inside our isolated private workspace in
+                    line with the <strong>Nigeria Data Protection Act 2023</strong>.
                   </span>
                 </label>
                 <div className="flex gap-2">
@@ -322,8 +373,12 @@ function LoginInner() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (ownerPassword.length < 6) {
+                        setError("Password must be at least 6 characters.");
+                        return;
+                      }
                       if (!ndpaConsent) {
-                        setError("Please accept the NDPA 2023 privacy consent to continue.");
+                        setError("Please accept NDPA 2023 privacy consent.");
                         return;
                       }
                       setError("");
@@ -352,7 +407,7 @@ function LoginInner() {
                       className={`text-left rounded-xl border p-3 transition-all ${
                         industry === tpl.key
                           ? "bg-[#1E2235] text-white border-[#C59B47]"
-                          : "bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300"
+                          : "bg-slate-50 text-slate-800 border-slate-200"
                       }`}
                     >
                       <p className="text-xs font-bold">{tpl.label}</p>
@@ -409,7 +464,7 @@ function LoginInner() {
                     onClick={() => setStep(4)}
                     className="flex-1 py-3 rounded-xl bg-[#1E2235] text-white font-bold text-sm"
                   >
-                    Preview Loaded Setup →
+                    Review &amp; Launch →
                   </button>
                 </div>
               </div>
@@ -421,29 +476,18 @@ function LoginInner() {
                   <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                   Ready to Launch {businessName}
                 </h1>
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5 text-xs">
-                  <div>
-                    <span className="font-bold text-[#1E2235]">Workflow Stages:</span>{" "}
-                    <span className="text-slate-600">{selectedTpl.tagline}</span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-[#1E2235]">
-                      {selectedTpl.defaultRoles.length} Roles Loaded:
-                    </span>{" "}
-                    <span className="text-slate-600">
-                      {selectedTpl.defaultRoles.map((r) => r.name).join(", ")}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-[#1E2235]">
-                      {selectedTpl.sampleTasks.length} Starter Tasks:
-                    </span>
-                    <ul className="list-disc pl-4 mt-1 text-slate-600 space-y-0.5">
-                      {selectedTpl.sampleTasks.map((st) => (
-                        <li key={st.title}>{st.title}</li>
-                      ))}
-                    </ul>
-                  </div>
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
+                  <p>
+                    <strong>Workflow:</strong> {selectedTpl.tagline}
+                  </p>
+                  <p>
+                    <strong>Roles Loaded:</strong>{" "}
+                    {selectedTpl.defaultRoles.map((r) => r.name).join(", ")}
+                  </p>
+                  <p>
+                    <strong>Starter Tasks:</strong> {selectedTpl.sampleTasks.length}{" "}
+                    recurring/SOP tasks ready for delegation.
+                  </p>
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -455,10 +499,11 @@ function LoginInner() {
                   </button>
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={handleCompleteOnboarding}
-                    className="flex-1 py-3.5 rounded-xl bg-gradient-to-r from-[#C59B47] to-[#AD822F] text-[#131624] font-bold text-sm shadow-md"
+                    className="flex-1 py-3.5 rounded-xl bg-gradient-to-r from-[#C59B47] to-[#AD822F] text-[#131624] font-bold text-sm shadow-md disabled:opacity-60"
                   >
-                    Launch My Business Desk
+                    {busy ? "Creating Workspace..." : "Create My Business Desk"}
                   </button>
                 </div>
               </div>
@@ -467,61 +512,61 @@ function LoginInner() {
         )}
 
         {tab === "invite" && (
-          <form onSubmit={handleAcceptInvite} className="space-y-4">
+          <form onSubmit={handleAcceptInvite} className="space-y-3.5">
             <div>
               <h1 className="text-xl font-bold text-[#1E2235] flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-[#9A7428]" />
                 Accept Worker Invite
               </h1>
               <p className="text-xs text-slate-500 mt-1">
-                Paste the invite code your Owner or Manager generated in Team &amp;
-                Roles.
+                Enter your invite code and account details to join your team.
               </p>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Invite Code
-              </label>
-              <input
-                required
-                value={inviteToken}
-                onChange={(e) => setInviteToken(e.target.value)}
-                placeholder="e.g. A1B2C3D4"
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-mono uppercase tracking-widest"
-              />
-            </div>
+            <input
+              required
+              value={inviteToken}
+              onChange={(e) => setInviteToken(e.target.value)}
+              placeholder="Invite Code (e.g. A1B2C3D4) *"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest"
+            />
+            <input
+              required
+              value={inviteName}
+              onChange={(e) => setInviteName(e.target.value)}
+              placeholder="Your Full Name *"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+            />
+            <input
+              type="email"
+              required
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              placeholder="Your Email *"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+            />
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={invitePassword}
+              onChange={(e) => setInvitePassword(e.target.value)}
+              placeholder="Create (or enter existing) Password *"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+            />
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#C59B47] to-[#AD822F] text-[#131624] font-bold text-sm"
+              disabled={busy}
+              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#C59B47] to-[#AD822F] text-[#131624] font-bold text-sm disabled:opacity-60"
             >
-              Verify &amp; Enter My Dashboard
+              {busy ? "Joining Team..." : "Verify & Enter My Dashboard"}
             </button>
-            {invites.filter((i) => i.status === "pending").length > 0 && (
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs">
-                <p className="font-bold text-[#1E2235] mb-1">
-                  Pending Invites (Demo Quick Fill):
-                </p>
-                {invites
-                  .filter((i) => i.status === "pending")
-                  .map((inv) => (
-                    <button
-                      key={inv.id}
-                      type="button"
-                      onClick={() => setInviteToken(inv.token)}
-                      className="block w-full text-left py-1 text-[#9A7428] hover:underline"
-                    >
-                      {inv.fullName} — Code: <strong>{inv.token}</strong>
-                    </button>
-                  ))}
-              </div>
-            )}
           </form>
         )}
       </div>
 
       <div className="text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
         <ShieldCheck className="w-3.5 h-3.5 text-[#DCBA6A]" />
-        Private multi-tenant isolation · NDPA 2023 ready
+        Server-enforced Supabase RLS · NDPA 2023 ready
       </div>
     </div>
   );

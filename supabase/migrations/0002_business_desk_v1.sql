@@ -1,17 +1,19 @@
 -- ============================================================================
--- BUSINESS DESK (by The Refinery) — MULTI-TENANT V1 + V2/V3 FOUNDATION SCHEMA
--- Aligned with the 4-page Business Desk Developer Blueprint & NDPA 2023
+-- BUSINESS DESK (by The Refinery) — PRODUCTION MULTI-TENANT SCHEMA & RLS
+-- Hardened for live Supabase Auth + Postgres (Zero localStorage / Zero demo)
+-- Compliant with NDPA 2023 & Supabase Postgres Best Practices
 -- ============================================================================
 
 create extension if not exists pgcrypto;
 create schema if not exists private;
 
 -- ============================================================================
--- 1. CORE MULTI-TENANT TABLES (17 Blueprint Entities + Invites & Audit Log)
+-- 1. CORE TABLES
 -- ============================================================================
 
 create table if not exists public.businesses (
   id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete restrict,
   name text not null,
   slug text not null unique,
   industry text not null default 'general'
@@ -24,15 +26,16 @@ create table if not exists public.businesses (
   workflow_stages jsonb not null default '[]'::jsonb,
   subscription_tier text not null default 'free'
     check (subscription_tier in ('free', 'growth', 'enterprise')),
-  ndpa_consent_at timestamptz,
+  ndpa_consent_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
+create index if not exists businesses_owner_idx on public.businesses (owner_id);
 create index if not exists businesses_consultant_idx on public.businesses (consultant_user_id);
 
 create table if not exists public.desk_users (
-  id uuid primary key references auth.use rs(id) on delete cascade,
+  id uuid primary key references auth.users(id) on delete cascade,
   full_name text not null,
   email_or_phone text not null,
   is_platform_admin boolean not null default false,
@@ -47,14 +50,13 @@ create table if not exists public.business_roles (
     role_key in ('owner', 'manager', 'sales', 'stock', 'production', 'creative', 'consultant')
   ),
   name text not null,
-  description text,
+  description text default '',
   is_system boolean not null default true,
   created_at timestamptz not null default now()
 );
 
 create index if not exists business_roles_business_idx on public.business_roles (business_id);
 
--- One user can belong to SEVERAL businesses with one login; removal ends access immediately
 create table if not exists public.memberships (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
@@ -63,6 +65,7 @@ create table if not exists public.memberships (
   status text not null default 'active'
     check (status in ('active', 'invited', 'removed')),
   invited_by uuid references public.desk_users(id) on delete set null,
+  invite_accepted_at timestamptz,
   removed_at timestamptz,
   created_at timestamptz not null default now(),
   unique (business_id, user_id)
@@ -88,12 +91,11 @@ create table if not exists public.business_invites (
 
 create index if not exists business_invites_business_idx on public.business_invites (business_id);
 
--- Goals -> Projects -> Tasks (1 Owner, 1 Deadline, Repeat, SOP Guide, Proof)
 create table if not exists public.desk_goals (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
   title text not null,
-  description text,
+  description text default '',
   period_days integer not null default 90,
   start_date date not null default current_date,
   target_date date not null,
@@ -108,7 +110,7 @@ create table if not exists public.desk_projects (
   business_id uuid not null references public.businesses(id) on delete cascade,
   goal_id uuid references public.desk_goals(id) on delete set null,
   title text not null,
-  description text,
+  description text default '',
   phase text not null default 'Phase 1',
   status text not null default 'on_track'
     check (status in ('on_track', 'at_risk', 'off_track', 'completed')),
@@ -150,7 +152,6 @@ create index if not exists desk_tasks_project_idx on public.desk_tasks (project_
 create index if not exists desk_tasks_owner_idx on public.desk_tasks (owner_id);
 create index if not exists desk_tasks_due_idx on public.desk_tasks (business_id, status, due_at);
 
--- Daily Closing Check-In (3 questions compared against actual tasks)
 create table if not exists public.daily_check_ins (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
@@ -169,39 +170,14 @@ create index if not exists daily_check_ins_business_date_idx
   on public.daily_check_ins (business_id, check_in_date desc);
 create index if not exists daily_check_ins_user_idx on public.daily_check_ins (user_id);
 
--- Escalation Flags (2h reminder, missed, 2d manager, 3-in-week owner)
-create table if not exists public.escalation_flags (
-  id uuid primary key default gen_random_uuid(),
-  business_id uuid not null references public.businesses(id) on delete cascade,
-  task_id uuid references public.desk_tasks(id) on delete cascade,
-  project_id uuid references public.desk_projects(id) on delete set null,
-  user_id uuid not null references public.desk_users(id) on delete cascade,
-  kind text not null check (
-    kind in ('due_soon_2h', 'deadline_missed', 'checkin_missed', 'missed_2_days', 'three_misses_week')
-  ),
-  severity text not null check (severity in ('amber', 'red')),
-  audience text not null check (audience in ('assignee', 'manager', 'owner')),
-  title text not null,
-  message text,
-  status text not null default 'open' check (status in ('open', 'cleared')),
-  cleared_reason text,
-  cleared_at timestamptz,
-  created_at timestamptz not null default now()
-);
-
-create index if not exists escalation_flags_business_idx on public.escalation_flags (business_id, status);
-create index if not exists escalation_flags_task_idx on public.escalation_flags (task_id);
-create index if not exists escalation_flags_user_idx on public.escalation_flags (user_id);
-
--- Customers, Orders, Payments, Expenses (Money & Exact Sales Health)
 create table if not exists public.customers (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
   full_name text not null,
-  phone text,
+  phone text not null default '',
   email text,
   notes text,
-  follow_up_at timestamptz,
+  follow_up_date date,
   created_at timestamptz not null default now()
 );
 
@@ -212,6 +188,7 @@ create table if not exists public.desk_orders (
   business_id uuid not null references public.businesses(id) on delete cascade,
   customer_id uuid references public.customers(id) on delete set null,
   customer_name text not null,
+  customer_phone text,
   description text not null,
   stage_id text not null,
   total_amount numeric(14,2) not null check (total_amount >= 0),
@@ -249,7 +226,6 @@ create table if not exists public.desk_expenses (
 
 create index if not exists desk_expenses_business_idx on public.desk_expenses (business_id);
 
--- V2 / V3 Foundation Tables (Stock, Purchases, Meetings, Lessons)
 create table if not exists public.stock_items (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
@@ -269,6 +245,7 @@ create table if not exists public.purchases (
   description text not null,
   quantity numeric(14,2) not null default 1,
   total_cost numeric(14,2) not null check (total_cost >= 0),
+  receipt_note text,
   recorded_by uuid references public.desk_users(id) on delete set null,
   purchased_at timestamptz not null default now()
 );
@@ -279,9 +256,8 @@ create table if not exists public.meetings (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
   title text not null,
-  notes_or_transcript text,
-  audio_url text,
-  ai_draft_actions jsonb not null default '[]'::jsonb,
+  notes_text text not null default '',
+  draft_actions jsonb not null default '[]'::jsonb,
   approved_at timestamptz,
   created_by uuid references public.desk_users(id) on delete set null,
   created_at timestamptz not null default now()
@@ -291,16 +267,18 @@ create index if not exists meetings_business_idx on public.meetings (business_id
 
 create table if not exists public.lessons (
   id uuid primary key default gen_random_uuid(),
-  industry text,
-  category text not null default 'leadership',
+  industry text not null default 'all',
+  category text not null default 'leadership'
+    check (category in ('industry_skill', 'leadership', 'sales')),
   title text not null,
-  summary text,
+  summary text not null default '',
+  format text not null default 'video' check (format in ('video', 'reading')),
+  duration_minutes integer not null default 10,
   content_url text,
   is_published boolean not null default true,
   created_at timestamptz not null default now()
 );
 
--- Audit History (orders, payments, stock, deadlines, flag reschedule reasons)
 create table if not exists public.desk_audit_logs (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete cascade,
@@ -311,10 +289,11 @@ create table if not exists public.desk_audit_logs (
   created_at timestamptz not null default now()
 );
 
-create index if not exists desk_audit_logs_business_idx on public.desk_audit_logs (business_id, created_at desc);
+create index if not exists desk_audit_logs_business_idx
+  on public.desk_audit_logs (business_id, created_at desc);
 
 -- ============================================================================
--- 2. PRIVATE RLS HELPERS (STRICT SERVER-SIDE TENANT & CONSULTANT ISOLATION)
+-- 2. PRIVATE RLS HELPERS & INVITE ACCEPTANCE RPC
 -- ============================================================================
 
 create or replace function private.is_platform_admin()
@@ -334,16 +313,18 @@ as $$
   select
     (select private.is_platform_admin())
     or exists (
+      select 1 from public.businesses b
+       where b.id = target_business_id
+         and (
+           b.owner_id = (select auth.uid())
+           or (b.consultant_access_granted = true and b.consultant_user_id = (select auth.uid()))
+         )
+    )
+    or exists (
       select 1 from public.memberships m
        where m.business_id = target_business_id
          and m.user_id = (select auth.uid())
          and m.status = 'active'
-    )
-    or exists (
-      select 1 from public.businesses b
-       where b.id = target_business_id
-         and b.consultant_access_granted = true
-         and b.consultant_user_id = (select auth.uid())
     );
 $$;
 
@@ -351,15 +332,24 @@ create or replace function private.has_business_role_key(target_business_id uuid
 returns boolean
 language sql stable security definer set search_path = ''
 as $$
-  select exists (
-    select 1
-      from public.memberships m
-      join public.business_roles r on r.id = any(m.role_ids)
-     where m.business_id = target_business_id
-       and m.user_id = (select auth.uid())
-       and m.status = 'active'
-       and r.role_key = any(allowed_keys)
-  );
+  select
+    (select private.is_platform_admin())
+    or (
+      'owner' = any(allowed_keys)
+      and exists (
+        select 1 from public.businesses b
+         where b.id = target_business_id and b.owner_id = (select auth.uid())
+      )
+    )
+    or exists (
+      select 1
+        from public.memberships m
+        join public.business_roles r on r.id = any(m.role_ids)
+       where m.business_id = target_business_id
+         and m.user_id = (select auth.uid())
+         and m.status = 'active'
+         and r.role_key = any(allowed_keys)
+    );
 $$;
 
 create or replace function private.can_see_money(target_business_id uuid)
@@ -367,8 +357,7 @@ returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select
-    (select private.is_platform_admin())
-    or (select private.has_business_role_key(target_business_id, array['owner', 'manager', 'sales']))
+    (select private.has_business_role_key(target_business_id, array['owner', 'manager', 'sales']))
     or exists (
       select 1 from public.businesses b
        where b.id = target_business_id
@@ -377,10 +366,46 @@ as $$
     );
 $$;
 
+-- Safe RPC for an authenticated invited worker to redeem an invite code
+create or replace function public.accept_business_invite(invite_token text)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_inv public.business_invites%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select * into v_inv
+    from public.business_invites
+   where upper(token) = upper(trim(invite_token))
+     and status = 'pending'
+   limit 1;
+
+  if v_inv.id is null then
+    raise exception 'Invite code not found or already used';
+  end if;
+
+  insert into public.memberships (business_id, user_id, role_ids, status, invited_by, invite_accepted_at)
+  values (v_inv.business_id, v_uid, v_inv.role_ids, 'active', v_inv.invited_by, now())
+  on conflict (business_id, user_id)
+  do update set status = 'active', role_ids = excluded.role_ids, removed_at = null, invite_accepted_at = now();
+
+  update public.business_invites set status = 'accepted' where id = v_inv.id;
+
+  return v_inv.business_id;
+end;
+$$;
+
 revoke all on schema private from public, anon;
 grant usage on schema private to authenticated;
 revoke all on all functions in schema private from public, anon;
 grant execute on all functions in schema private to authenticated;
+revoke all on function public.accept_business_invite(text) from public, anon;
+grant execute on function public.accept_business_invite(text) to authenticated;
 
 -- ============================================================================
 -- 3. ENABLE RLS & STRICT TENANT POLICIES
@@ -395,7 +420,6 @@ alter table public.desk_goals enable row level security;
 alter table public.desk_projects enable row level security;
 alter table public.desk_tasks enable row level security;
 alter table public.daily_check_ins enable row level security;
-alter table public.escalation_flags enable row level security;
 alter table public.customers enable row level security;
 alter table public.desk_orders enable row level security;
 alter table public.desk_payments enable row level security;
@@ -406,33 +430,48 @@ alter table public.meetings enable row level security;
 alter table public.lessons enable row level security;
 alter table public.desk_audit_logs enable row level security;
 
+-- Businesses
 create policy "businesses_select" on public.businesses for select to authenticated
   using ((select private.can_access_business(id)));
-create policy "businesses_update_owner" on public.businesses for update to authenticated
-  using ((select private.is_platform_admin()) or (select private.has_business_role_key(id, array['owner'])))
-  with check ((select private.is_platform_admin()) or (select private.has_business_role_key(id, array['owner'])));
 create policy "businesses_insert" on public.businesses for insert to authenticated
-  with check ((select auth.uid()) is not null);
+  with check (owner_id = (select auth.uid()));
+create policy "businesses_update_owner" on public.businesses for update to authenticated
+  using ((select private.has_business_role_key(id, array['owner'])))
+  with check ((select private.has_business_role_key(id, array['owner'])));
 
-create policy "desk_users_self_select" on public.desk_users for select to authenticated
-  using (id = (select auth.uid()) or (select private.is_platform_admin()));
-create policy "desk_users_self_write" on public.desk_users for update to authenticated
+-- Desk Users (self + teammates in shared businesses + platform admin)
+create policy "desk_users_select" on public.desk_users for select to authenticated
+  using (
+    id = (select auth.uid())
+    or (select private.is_platform_admin())
+    or exists (
+      select 1 from public.memberships m1
+      join public.memberships m2 on m1.business_id = m2.business_id
+       where m1.user_id = (select auth.uid()) and m1.status = 'active'
+         and m2.user_id = desk_users.id
+    )
+  );
+create policy "desk_users_insert_self" on public.desk_users for insert to authenticated
+  with check (id = (select auth.uid()));
+create policy "desk_users_update_self" on public.desk_users for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));
 
+-- Roles, Memberships & Invites
 create policy "roles_tenant" on public.business_roles for all to authenticated
   using ((select private.can_access_business(business_id)))
-  with check ((select private.is_platform_admin()) or (select private.has_business_role_key(business_id, array['owner'])));
+  with check ((select private.has_business_role_key(business_id, array['owner'])));
 
 create policy "memberships_select" on public.memberships for select to authenticated
   using (user_id = (select auth.uid()) or (select private.can_access_business(business_id)));
 create policy "memberships_manage" on public.memberships for all to authenticated
-  using ((select private.is_platform_admin()) or (select private.has_business_role_key(business_id, array['owner', 'manager'])))
-  with check ((select private.is_platform_admin()) or (select private.has_business_role_key(business_id, array['owner', 'manager'])));
+  using ((select private.has_business_role_key(business_id, array['owner', 'manager'])))
+  with check ((select private.has_business_role_key(business_id, array['owner', 'manager'])));
 
 create policy "invites_manage" on public.business_invites for all to authenticated
-  using ((select private.has_business_role_key(business_id, array['owner', 'manager'])) or (select private.is_platform_admin()))
-  with check ((select private.has_business_role_key(business_id, array['owner', 'manager'])) or (select private.is_platform_admin()));
+  using ((select private.has_business_role_key(business_id, array['owner', 'manager'])))
+  with check ((select private.has_business_role_key(business_id, array['owner', 'manager'])));
 
+-- Goals, Projects, Tasks & Check-Ins
 create policy "goals_tenant" on public.desk_goals for all to authenticated
   using ((select private.can_access_business(business_id)))
   with check ((select private.has_business_role_key(business_id, array['owner', 'manager'])));
@@ -443,9 +482,8 @@ create policy "projects_tenant" on public.desk_projects for all to authenticated
 
 create policy "tasks_select" on public.desk_tasks for select to authenticated
   using (
-    owner_id = (select auth.uid()) and (select private.can_access_business(business_id))
+    (owner_id = (select auth.uid()) and (select private.can_access_business(business_id)))
     or (select private.has_business_role_key(business_id, array['owner', 'manager']))
-    or (select private.is_platform_admin())
   );
 create policy "tasks_write" on public.desk_tasks for all to authenticated
   using ((select private.can_access_business(business_id)))
@@ -455,19 +493,14 @@ create policy "checkins_tenant" on public.daily_check_ins for all to authenticat
   using (
     (user_id = (select auth.uid()) and (select private.can_access_business(business_id)))
     or (select private.has_business_role_key(business_id, array['owner', 'manager']))
-    or (select private.is_platform_admin())
   )
   with check (user_id = (select auth.uid()) and (select private.can_access_business(business_id)));
 
-create policy "flags_tenant" on public.escalation_flags for all to authenticated
-  using ((select private.can_access_business(business_id)))
-  with check ((select private.has_business_role_key(business_id, array['owner', 'manager'])));
-
+-- Customers, Orders, Payments, Expenses (Money visibility enforced server-side!)
 create policy "customers_tenant" on public.customers for all to authenticated
   using ((select private.can_access_business(business_id)))
   with check ((select private.can_access_business(business_id)));
 
--- Money tables enforced server-side by owner's staff_can_see_money toggle
 create policy "orders_select_money" on public.desk_orders for select to authenticated
   using ((select private.can_see_money(business_id)));
 create policy "orders_write" on public.desk_orders for all to authenticated
@@ -486,6 +519,7 @@ create policy "expenses_write" on public.desk_expenses for all to authenticated
   using ((select private.has_business_role_key(business_id, array['owner', 'manager', 'stock'])))
   with check ((select private.has_business_role_key(business_id, array['owner', 'manager', 'stock'])));
 
+-- Stock, Purchases, Meetings, Lessons & Audit Logs
 create policy "stock_tenant" on public.stock_items for all to authenticated
   using ((select private.can_access_business(business_id)))
   with check ((select private.can_access_business(business_id)));
@@ -500,8 +534,11 @@ create policy "meetings_tenant" on public.meetings for all to authenticated
 
 create policy "lessons_select" on public.lessons for select to authenticated
   using (is_published = true or (select private.is_platform_admin()));
+create policy "lessons_manage_admin" on public.lessons for all to authenticated
+  using ((select private.is_platform_admin()))
+  with check ((select private.is_platform_admin()));
 
 create policy "audit_logs_select" on public.desk_audit_logs for select to authenticated
-  using ((select private.has_business_role_key(business_id, array['owner', 'manager'])) or (select private.is_platform_admin()));
+  using ((select private.has_business_role_key(business_id, array['owner', 'manager'])));
 create policy "audit_logs_insert" on public.desk_audit_logs for insert to authenticated
   with check ((select private.can_access_business(business_id)));

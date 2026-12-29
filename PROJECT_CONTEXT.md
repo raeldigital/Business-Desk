@@ -116,13 +116,13 @@ Built as **one configurable workflow engine** (stages, roles, fields stored as d
 ## 6. Official Build Order & Current Migration Status
 
 ### Current Repository Status
-- **Business Desk V1 + V2 + V3 are fully implemented** in Next.js 16 + TypeScript + Tailwind CSS v4 + Supabase SSR + Groq Free Tier AI (`llama-3.3-70b-versatile`).
-- Legacy consulting-only prototype files have been removed so the codebase is 100% pure Business Desk.
-- Key modules:
-  - `src/types/business-desk.ts`, `src/lib/industry-templates.ts`, `src/lib/business-health.ts`, `src/context/BusinessDeskStore.tsx`
-  - `src/app/api/ai/meeting-actions/route.ts` & `src/app/api/ai/coaching/route.ts` (Groq Free Tier with local fallback)
-  - `src/lib/supabase/desk-service.ts` + `supabase/migrations/0002_business_desk_v1.sql`
-  - `src/components/desk/` (`DeskShell`, `DeskHomeView`, `DeskTasksView`, `DeskCheckInView`, `DeskMoneyView`, `DeskOperationsView`, `DeskReviewView`, `DeskGrowthView`, `DeskTeamView`)
+- **100% Production-Wired (Zero `localStorage`, Zero Demo Seed Data):** Business Desk V1 + V2 + V3 run directly on live **Supabase Auth + Postgres RLS** (`src/lib/supabase/db.ts`) and **Groq Free Tier AI** (`llama-3.3-70b-versatile`).
+- **Modular & Easy to Upgrade:**
+  - `src/config/navigation.ts` — Single array controlling all workspace tabs & future tier gates.
+  - `src/lib/industry-templates.ts` — Add a new industry (e.g., Clinic, Logistics, Retail) by adding 1 object entry.
+  - `src/lib/supabase/db.ts` — Centralized typed Postgres mappers & parallel snapshot loader.
+  - `src/lib/business-health.ts` — Pure, testable functions for Sales Health % & 4-tier Escalation Flags.
+  - `supabase/migrations/0002_business_desk_v1.sql` — Hardened RLS (including `owner_id` onboarding fix, coworker profile visibility, and `accept_business_invite` RPC).
 
 ### Phased Build Order (from Blueprint Page 4)
 1. **Version 1 (Core MVP) — Complete:**

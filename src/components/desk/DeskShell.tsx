@@ -1,36 +1,21 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Building2,
-  CheckSquare,
   ChevronDown,
-  ClipboardCheck,
-  DollarSign,
-  FileBarChart2,
   Globe,
-  LayoutDashboard,
   LogOut,
-  Package,
-  RotateCcw,
-  Sparkles,
-  Users,
+  RefreshCw,
 } from "lucide-react";
 import { RefineryLogo } from "@/components/brand/RefineryLogo";
+import { DESK_NAV_ITEMS, type DeskTab } from "@/config/navigation";
 import { useBusinessDesk } from "@/context/BusinessDeskStore";
 
-export type DeskTab =
-  | "home"
-  | "tasks"
-  | "checkin"
-  | "money"
-  | "operations"
-  | "review"
-  | "growth"
-  | "team";
+export type { DeskTab };
 
 interface DeskShellProps {
   activeTab: DeskTab;
@@ -47,45 +32,19 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
     setActiveBusinessId,
     activeRoles,
     liveFlags,
-    users,
-    signInById,
+    loadingData,
+    refreshWorkspace,
     signOut,
-    resetDemoState,
   } = useBusinessDesk();
-
-  const [switcherOpen, setSwitcherOpen] = useState(false);
 
   if (!currentUser || !activeBusiness) return null;
 
   const openFlagsCount = liveFlags.filter((f) => f.status === "open").length;
 
-  const navItems: {
-    id: DeskTab;
-    label: string;
-    short: string;
-    icon: React.ElementType;
-    badge?: number;
-  }[] = [
-    { id: "home", label: "Dashboard", short: "Home", icon: LayoutDashboard },
-    {
-      id: "tasks",
-      label: "Tasks & Flags",
-      short: "Tasks",
-      icon: CheckSquare,
-      badge: openFlagsCount > 0 ? openFlagsCount : undefined,
-    },
-    { id: "checkin", label: "Daily Check-In", short: "Check-In", icon: ClipboardCheck },
-    { id: "money", label: "Orders & Money", short: "Money", icon: DollarSign },
-    { id: "operations", label: "Stock & Clients", short: "Stock", icon: Package },
-    { id: "review", label: "Weekly Review", short: "Review", icon: FileBarChart2 },
-    { id: "growth", label: "AI & Learning", short: "AI", icon: Sparkles },
-    { id: "team", label: "Team & Rules", short: "Team", icon: Users },
-  ];
-
   return (
     <div className="min-h-screen flex bg-[#F7F8FA]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#131624] text-white border-r border-white/10 z-30">
+      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#131624] text-white border-r border-white/10 z-30">
         <div className="h-18 px-5 flex items-center gap-2.5 border-b border-white/10">
           <RefineryLogo variant="dark" size="sm" showSubtitle={false} />
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#DCBA6A] border-l border-white/15 pl-2.5">
@@ -93,7 +52,7 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
           </span>
         </div>
 
-        {/* Multi-Business Switcher (1 login, several businesses!) */}
+        {/* Multi-Business Switcher */}
         <div className="px-4 pt-4 pb-2">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
             Active Business Space
@@ -126,10 +85,14 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
           </p>
         </div>
 
-        <nav className="flex-1 px-3 py-3 space-y-1">
-          {navItems.map((item) => {
+        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
+          {DESK_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
+            const badge =
+              item.id === "tasks" && openFlagsCount > 0
+                ? openFlagsCount
+                : undefined;
             return (
               <button
                 key={item.id}
@@ -144,13 +107,15 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
                   <Icon className="w-4 h-4" />
                   {item.label}
                 </span>
-                {item.badge !== undefined && (
+                {badge !== undefined && (
                   <span
                     className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
-                      active ? "bg-[#131624] text-[#E6C97A]" : "bg-red-600 text-white"
+                      active
+                        ? "bg-[#131624] text-[#E6C97A]"
+                        : "bg-red-600 text-white"
                     }`}
                   >
-                    {item.badge}
+                    {badge}
                   </span>
                 )}
               </button>
@@ -167,8 +132,8 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
             Landing Page
           </Link>
           <button
-            onClick={() => {
-              signOut();
+            onClick={async () => {
+              await signOut();
               router.push("/login");
             }}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-red-300 hover:bg-red-500/10"
@@ -181,7 +146,7 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
 
       {/* Main Content */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-slate-200/80 h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+        <header className="no-print sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-slate-200/80 h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <span className="lg:hidden font-bold text-sm text-[#1E2235] truncate">
               {activeBusiness.name}
@@ -189,7 +154,7 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
             <div className="hidden lg:flex items-center gap-1.5">
               {currentUser.isPlatformAdmin && (
                 <span className="px-2.5 py-1 rounded-lg bg-[#1E2235] text-[#DCBA6A] text-xs font-bold">
-                  Platform Admin / Consultant
+                  Platform Admin
                 </span>
               )}
               {activeRoles.map((r) => (
@@ -214,72 +179,23 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
               </button>
             )}
 
-            <div className="relative">
-              <button
-                onClick={() => setSwitcherOpen((o) => !o)}
-                className="inline-flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50"
-              >
-                <span className="h-7 w-7 rounded-lg bg-[#1E2235] text-[#E6C97A] text-xs font-bold flex items-center justify-center">
-                  {currentUser.avatarInitials}
-                </span>
-                <span className="hidden sm:inline text-xs font-bold text-[#1E2235]">
-                  {currentUser.fullName.split(" ")[0]}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
+            <button
+              onClick={() => void refreshWorkspace()}
+              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+              title="Sync latest data"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${loadingData ? "animate-spin" : ""}`}
+              />
+            </button>
 
-              {switcherOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white shadow-2xl border border-slate-200 z-50 overflow-hidden">
-                  <div className="px-4 py-3 bg-[#131624] text-white">
-                    <p className="text-xs font-bold">{currentUser.fullName}</p>
-                    <p className="text-[11px] text-slate-400">
-                      {currentUser.emailOrPhone}
-                    </p>
-                  </div>
-                  <div className="p-2 max-h-60 overflow-y-auto space-y-1">
-                    <p className="px-2 py-1 text-[10px] font-bold uppercase text-slate-400">
-                      Switch Demo User
-                    </p>
-                    {users.map((u) => (
-                      <button
-                        key={u.id}
-                        onClick={() => {
-                          signInById(u.id);
-                          setSwitcherOpen(false);
-                          onSelectTab("home");
-                        }}
-                        className={`w-full text-left px-2.5 py-2 rounded-lg text-xs ${
-                          u.id === currentUser.id
-                            ? "bg-[#1E2235] text-white font-semibold"
-                            : "hover:bg-slate-100 text-slate-700"
-                        }`}
-                      >
-                        {u.fullName}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="p-2 border-t border-slate-100 flex items-center justify-between bg-slate-50">
-                    <button
-                      onClick={() => {
-                        resetDemoState();
-                        setSwitcherOpen(false);
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] text-slate-600 px-2 py-1 hover:bg-slate-200/70 rounded"
-                    >
-                      <RotateCcw className="w-3 h-3" /> Reset Demo
-                    </button>
-                    <button
-                      onClick={() => {
-                        signOut();
-                        router.push("/login");
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 px-2 py-1 hover:bg-red-50 rounded"
-                    >
-                      <LogOut className="w-3 h-3" /> Sign Out
-                    </button>
-                  </div>
-                </div>
-              )}
+            <div className="inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white">
+              <span className="h-7 w-7 rounded-lg bg-[#1E2235] text-[#E6C97A] text-xs font-bold flex items-center justify-center">
+                {currentUser.avatarInitials}
+              </span>
+              <span className="hidden sm:inline text-xs font-bold text-[#1E2235]">
+                {currentUser.fullName.split(" ")[0]}
+              </span>
             </div>
           </div>
         </header>
@@ -288,11 +204,15 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
           {children}
         </main>
 
-        {/* Mobile Bottom Nav (scrollable for all tabs on small screens) */}
+        {/* Mobile Bottom Nav */}
         <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 bg-[#131624] border-t border-white/10 px-1 py-1.5 flex items-center justify-start sm:justify-around overflow-x-auto gap-1 z-30">
-          {navItems.map((item) => {
+          {DESK_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
+            const badge =
+              item.id === "tasks" && openFlagsCount > 0
+                ? openFlagsCount
+                : undefined;
             return (
               <button
                 key={item.id}
@@ -303,7 +223,7 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
               >
                 <Icon className="w-4 h-4 mb-0.5" />
                 {item.short}
-                {item.badge !== undefined && (
+                {badge !== undefined && (
                   <span className="absolute top-1 right-2 h-2 w-2 rounded-full bg-red-500" />
                 )}
               </button>

@@ -64,7 +64,7 @@ export function DeskTeamView() {
     );
   };
 
-  const handleInvite = (e: React.FormEvent) => {
+  const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!invName.trim() || !invContact.trim()) return;
     const chosen = invRoleIds.length
@@ -72,8 +72,8 @@ export function DeskTeamView() {
       : bizRoles[2]?.id
       ? [bizRoles[2].id]
       : [bizRoles[0].id];
-    const inv = inviteWorker(invName, invContact, chosen);
-    setLastCreatedCode(inv.token);
+    const inv = await inviteWorker(invName, invContact, chosen);
+    if (inv) setLastCreatedCode(inv.token);
     setInvName("");
     setInvContact("");
     setInvRoleIds([]);

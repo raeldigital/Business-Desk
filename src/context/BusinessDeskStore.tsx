@@ -8,101 +8,37 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import {
-  SEED_BUSINESSES,
-  SEED_CHECK_INS,
-  SEED_CUSTOMERS,
-  SEED_DESK_AUDIT_LOGS,
-  SEED_DESK_EXPENSES,
-  SEED_DESK_GOALS,
-  SEED_DESK_ORDERS,
-  SEED_DESK_PROJECTS,
-  SEED_DESK_ROLES,
-  SEED_DESK_TASKS,
-  SEED_DESK_USERS,
-  SEED_LESSONS,
-  SEED_MEETINGS,
-  SEED_MEMBERSHIPS,
-  SEED_PURCHASES,
-  SEED_STOCK_ITEMS,
-} from "@/lib/business-desk-seed";
 import { computeLiveFlags } from "@/lib/business-health";
-import { INDUSTRY_TEMPLATES } from "@/lib/industry-templates";
+import {
+  createSupabaseBrowserClient,
+  isSupabaseConfigured,
+} from "@/lib/supabase/client";
+import {
+  EMPTY_SNAPSHOT,
+  fetchWorkspaceSnapshot,
+  provisionBusinessInSupabase,
+  writeAuditLog,
+  type WorkspaceSnapshot,
+} from "@/lib/supabase/db";
 import type {
   BaseRoleType,
   Business,
-  CustomerRecord,
   CustomRole,
-  DailyCheckIn,
-  DeskAuditLog,
-  DeskExpense,
   DeskInvite,
-  DeskSaleOrder,
-  DeskTask,
-  DeskUser,
   DraftMeetingAction,
   EscalationFlag,
-  Goal,
   IndustryKey,
   LessonItem,
-  MeetingRecord,
   Membership,
   PaymentEntry,
-  Project,
-  PurchaseRecord,
-  StockItem,
   TaskRepeat,
   TaskStatus,
 } from "@/types/business-desk";
 
-const STORE_KEY = "business_desk_v1_state";
-const SESSION_KEY = "business_desk_v1_uid";
-
-interface DeskState {
-  businesses: Business[];
-  roles: CustomRole[];
-  users: DeskUser[];
-  memberships: Membership[];
-  invites: DeskInvite[];
-  goals: Goal[];
-  projects: Project[];
-  tasks: DeskTask[];
-  checkIns: DailyCheckIn[];
-  orders: DeskSaleOrder[];
-  expenses: DeskExpense[];
-  stockItems: StockItem[];
-  purchases: PurchaseRecord[];
-  customers: CustomerRecord[];
-  meetings: MeetingRecord[];
-  lessons: LessonItem[];
-  auditLogs: DeskAuditLog[];
-  clearedFlags: Record<string, { reason: string; clearedAt: string }>;
-}
-
-const DEFAULT_DESK_STATE: DeskState = {
-  businesses: SEED_BUSINESSES,
-  roles: SEED_DESK_ROLES,
-  users: SEED_DESK_USERS,
-  memberships: SEED_MEMBERSHIPS,
-  invites: [],
-  goals: SEED_DESK_GOALS,
-  projects: SEED_DESK_PROJECTS,
-  tasks: SEED_DESK_TASKS,
-  checkIns: SEED_CHECK_INS,
-  orders: SEED_DESK_ORDERS,
-  expenses: SEED_DESK_EXPENSES,
-  stockItems: SEED_STOCK_ITEMS,
-  purchases: SEED_PURCHASES,
-  customers: SEED_CUSTOMERS,
-  meetings: SEED_MEETINGS,
-  lessons: SEED_LESSONS,
-  auditLogs: SEED_DESK_AUDIT_LOGS,
-  clearedFlags: {},
-};
-
 export interface RegisterBusinessInput {
   ownerName: string;
-  emailOrPhone: string;
+  email: string;
+  password: string;
   businessName: string;
   industry: IndustryKey;
   currency: string;
@@ -143,9 +79,16 @@ export interface CreateExpenseInput {
   isDebt?: boolean;
 }
 
-interface BusinessDeskContextValue extends DeskState {
+interface ActionResult {
+  ok: boolean;
+  error?: string;
+  needsEmailConfirmation?: boolean;
+}
+
+interface BusinessDeskContextValue extends WorkspaceSnapshot {
   hydrated: boolean;
-  currentUser: DeskUser | null;
+  supabaseReady: boolean;
+  loadingData: boolean;
   activeBusiness: Business | null;
   accessibleBusinesses: Business[];
   activeMembership: Membership | null;
@@ -155,27 +98,30 @@ interface BusinessDeskContextValue extends DeskState {
   canSeeMoney: boolean;
   liveFlags: EscalationFlag[];
 
-  // Auth & Multi-business switcher
-  signInById: (userId: string) => void;
-  signInByEmailOrPhone: (identifier: string) => { ok: boolean; error?: string };
-  signOut: () => void;
+  refreshWorkspace: () => Promise<void>;
   setActiveBusinessId: (businessId: string) => void;
 
-  // 4-step business onboarding
-  registerBusiness4Step: (input: RegisterBusinessInput) => {
-    user: DeskUser;
-    business: Business;
-  };
+  // Production Supabase Auth
+  signInWithPassword: (email: string, password: string) => Promise<ActionResult>;
+  registerBusiness4Step: (input: RegisterBusinessInput) => Promise<ActionResult>;
+  acceptWorkerInvite: (
+    fullName: string,
+    email: string,
+    password: string,
+    token: string
+  ) => Promise<ActionResult>;
+  signOut: () => Promise<void>;
 
-  // Staff invites, roles & offboarding
-  inviteWorker: (fullName: string, emailOrPhone: string, roleIds: string[]) => DeskInvite;
-  acceptInviteDemo: (token: string) => { ok: boolean; error?: string };
-  removeWorker: (userId: string, reassignOpenTasksToUserId?: string) => void;
-  updateMemberRoles: (membershipId: string, roleIds: string[]) => void;
-  createCustomRole: (name: string, key: BaseRoleType, description: string) => void;
-  renameRole: (roleId: string, newName: string) => void;
-
-  // Settings / Privacy toggles
+  // Team, Roles & Privacy
+  inviteWorker: (
+    fullName: string,
+    emailOrPhone: string,
+    roleIds: string[]
+  ) => Promise<DeskInvite | null>;
+  removeWorker: (userId: string, reassignOpenTasksToUserId?: string) => Promise<void>;
+  updateMemberRoles: (membershipId: string, roleIds: string[]) => Promise<void>;
+  createCustomRole: (name: string, key: BaseRoleType, description: string) => Promise<void>;
+  renameRole: (roleId: string, newName: string) => Promise<void>;
   updateBusinessSettings: (
     patch: Partial<
       Pick<
@@ -183,121 +129,175 @@ interface BusinessDeskContextValue extends DeskState {
         "monthlySalesTarget" | "staffCanSeeMoney" | "consultantAccessGranted" | "currency" | "name"
       >
     >
-  ) => void;
+  ) => Promise<void>;
 
-  // Tasks & Escalation flags
-  createTask: (input: CreateTaskInput) => void;
-  updateTaskStatus: (taskId: string, status: TaskStatus, proofNote?: string, proofUrl?: string) => void;
-  rescheduleTaskWithReason: (taskId: string, newDueAt: string, reason: string) => void;
-  reassignTask: (taskId: string, newOwnerId: string) => void;
-  approveTask: (taskId: string) => void;
+  // Tasks & Escalation Flags
+  createTask: (input: CreateTaskInput) => Promise<void>;
+  updateTaskStatus: (
+    taskId: string,
+    status: TaskStatus,
+    proofNote?: string,
+    proofUrl?: string
+  ) => Promise<void>;
+  rescheduleTaskWithReason: (
+    taskId: string,
+    newDueAt: string,
+    reason: string
+  ) => Promise<void>;
+  reassignTask: (taskId: string, newOwnerId: string) => Promise<void>;
+  approveTask: (taskId: string) => Promise<void>;
 
   // Daily Check-In
-  submitDailyCheckIn: (input: SubmitCheckInInput) => void;
+  submitDailyCheckIn: (input: SubmitCheckInInput) => Promise<void>;
 
-  // Orders, Payments & Expenses
-  createOrder: (input: CreateOrderInput) => void;
-  updateOrderStage: (orderId: string, stageId: string) => void;
-  addOrderPayment: (orderId: string, amount: number, method: PaymentEntry["method"], note?: string) => void;
-  createExpense: (input: CreateExpenseInput) => void;
+  // Money & Orders
+  createOrder: (input: CreateOrderInput) => Promise<void>;
+  updateOrderStage: (orderId: string, stageId: string) => Promise<void>;
+  addOrderPayment: (
+    orderId: string,
+    amount: number,
+    method: PaymentEntry["method"],
+    note?: string
+  ) => Promise<void>;
+  createExpense: (input: CreateExpenseInput) => Promise<void>;
 
   // Goals & Projects
-  createGoal: (title: string, description: string, periodDays: number, targetAmount?: number) => void;
-  createProject: (goalId: string, title: string, description: string, phase: string, dueDate: string) => void;
+  createGoal: (
+    title: string,
+    description: string,
+    periodDays: number,
+    targetAmount?: number
+  ) => Promise<void>;
+  createProject: (
+    goalId: string,
+    title: string,
+    description: string,
+    phase: string,
+    dueDate: string
+  ) => Promise<void>;
 
   // V2: Stock, Purchases & Customers
-  createStockItem: (name: string, quantity: number, unit: string, reorderLevel: number) => void;
-  adjustStockQuantity: (stockItemId: string, delta: number, reason: string) => void;
-  recordPurchase: (description: string, quantity: number, totalCost: number, stockItemId?: string, receiptNote?: string) => void;
-  createCustomer: (fullName: string, phone: string, notes?: string, followUpDate?: string) => void;
-  updateCustomerFollowUp: (customerId: string, followUpDate: string) => void;
+  createStockItem: (
+    name: string,
+    quantity: number,
+    unit: string,
+    reorderLevel: number
+  ) => Promise<void>;
+  adjustStockQuantity: (
+    stockItemId: string,
+    delta: number,
+    reason: string
+  ) => Promise<void>;
+  recordPurchase: (
+    description: string,
+    quantity: number,
+    totalCost: number,
+    stockItemId?: string,
+    receiptNote?: string
+  ) => Promise<void>;
+  createCustomer: (
+    fullName: string,
+    phone: string,
+    notes?: string,
+    followUpDate?: string
+  ) => Promise<void>;
+  updateCustomerFollowUp: (
+    customerId: string,
+    followUpDate: string
+  ) => Promise<void>;
 
-  // V3: Meetings (Groq AI), Lessons & Platform Admin Subscriptions
-  saveMeetingWithDrafts: (title: string, notesText: string, drafts: Omit<DraftMeetingAction, "id" | "approved">[]) => void;
-  approveMeetingActionToTask: (meetingId: string, draftId: string, ownerId: string) => void;
-  publishLesson: (title: string, summary: string, category: LessonItem["category"], industry: LessonItem["industry"], format: LessonItem["format"], durationMinutes: number) => void;
-  updateSubscriptionTier: (businessId: string, tier: Business["subscriptionTier"]) => void;
-
-  resetDemoState: () => void;
+  // V3: Meetings (Groq AI), Lessons & Platform Admin
+  saveMeetingWithDrafts: (
+    title: string,
+    notesText: string,
+    drafts: Omit<DraftMeetingAction, "id" | "approved">[]
+  ) => Promise<void>;
+  approveMeetingActionToTask: (
+    meetingId: string,
+    draftId: string,
+    ownerId: string
+  ) => Promise<void>;
+  publishLesson: (
+    title: string,
+    summary: string,
+    category: LessonItem["category"],
+    industry: LessonItem["industry"],
+    format: LessonItem["format"],
+    durationMinutes: number
+  ) => Promise<void>;
+  updateSubscriptionTier: (
+    businessId: string,
+    tier: Business["subscriptionTier"]
+  ) => Promise<void>;
 }
 
 const BusinessDeskContext = createContext<BusinessDeskContextValue | null>(null);
 
-const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 9)}`;
+export function BusinessDeskProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const supabaseReady = isSupabaseConfigured();
+  const sb = useMemo(() => createSupabaseBrowserClient(), []);
 
-function initialsOf(name: string): string {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .map((s) => s[0])
-      .join("")
-      .toUpperCase()
-      .slice(0, 2) || "BD"
+  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot>(EMPTY_SNAPSHOT);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [activeBusinessId, setActiveBusinessIdState] = useState<string | null>(
+    null
   );
-}
-
-export function BusinessDeskProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<DeskState>(DEFAULT_DESK_STATE);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [activeBusinessId, setActiveBusinessIdState] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [loadingData, setLoadingData] = useState(false);
 
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<DeskState>;
-        if (parsed && Array.isArray(parsed.businesses)) {
-          setState({
-            ...DEFAULT_DESK_STATE,
-            ...parsed,
-            stockItems: parsed.stockItems ?? SEED_STOCK_ITEMS,
-            purchases: parsed.purchases ?? SEED_PURCHASES,
-            customers: parsed.customers ?? SEED_CUSTOMERS,
-            meetings: parsed.meetings ?? SEED_MEETINGS,
-            lessons: parsed.lessons ?? SEED_LESSONS,
-          });
-        }
+  const loadForUser = useCallback(
+    async (uid: string | null) => {
+      if (!sb || !uid) {
+        setSnapshot(EMPTY_SNAPSHOT);
+        setHydrated(true);
+        return;
       }
-      const savedUid = window.localStorage.getItem(SESSION_KEY);
-      if (savedUid) setCurrentUserId(savedUid);
-    } catch {
-      // Fallback to seeded demo state
-    } finally {
-      setHydrated(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [state, hydrated]);
-
-  const currentUser = useMemo(
-    () => state.users.find((u) => u.id === currentUserId) ?? null,
-    [state.users, currentUserId]
+      setLoadingData(true);
+      try {
+        const data = await fetchWorkspaceSnapshot(sb, uid);
+        setSnapshot(data);
+      } finally {
+        setLoadingData(false);
+        setHydrated(true);
+      }
+    },
+    [sb]
   );
 
-  // Strictly enforce multi-tenant & owner-granted consultant access!
-  const accessibleBusinesses = useMemo(() => {
-    if (!currentUser) return [];
-    if (currentUser.isPlatformAdmin) return state.businesses;
-    const memberBizIds = new Set(
-      state.memberships
-        .filter((m) => m.userId === currentUser.id && m.status === "active")
-        .map((m) => m.businessId)
-    );
-    return state.businesses.filter(
-      (b) =>
-        memberBizIds.has(b.id) ||
-        (currentUser.isConsultant && b.consultantAccessGranted)
-    );
-  }, [currentUser, state.businesses, state.memberships]);
+  useEffect(() => {
+    if (!sb) {
+      setHydrated(true);
+      return;
+    }
+    let mounted = true;
+    sb.auth.getUser().then(({ data }) => {
+      if (!mounted) return;
+      const uid = data.user?.id ?? null;
+      setAuthUserId(uid);
+      void loadForUser(uid);
+    });
+
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+      const uid = session?.user?.id ?? null;
+      setAuthUserId(uid);
+      void loadForUser(uid);
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [sb, loadForUser]);
+
+  const refreshWorkspace = useCallback(async () => {
+    await loadForUser(authUserId);
+  }, [loadForUser, authUserId]);
+
+  const accessibleBusinesses = snapshot.businesses;
 
   const activeBusiness = useMemo(() => {
     if (!accessibleBusinesses.length) return null;
@@ -309,29 +309,29 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
   }, [accessibleBusinesses, activeBusinessId]);
 
   const activeMembership = useMemo(() => {
-    if (!currentUser || !activeBusiness) return null;
+    if (!snapshot.currentUser || !activeBusiness) return null;
     return (
-      state.memberships.find(
+      snapshot.memberships.find(
         (m) =>
-          m.userId === currentUser.id &&
+          m.userId === snapshot.currentUser!.id &&
           m.businessId === activeBusiness.id &&
           m.status === "active"
       ) ?? null
     );
-  }, [currentUser, activeBusiness, state.memberships]);
+  }, [snapshot.currentUser, snapshot.memberships, activeBusiness]);
 
   const activeRoles = useMemo(() => {
     if (!activeMembership) return [];
-    return state.roles.filter((r) => activeMembership.roleIds.includes(r.id));
-  }, [activeMembership, state.roles]);
+    return snapshot.roles.filter((r) => activeMembership.roleIds.includes(r.id));
+  }, [activeMembership, snapshot.roles]);
 
   const isOwner = useMemo(
     () =>
       Boolean(
-        currentUser?.isPlatformAdmin ||
+        snapshot.currentUser?.isPlatformAdmin ||
           activeRoles.some((r) => r.key === "owner")
       ),
-    [currentUser, activeRoles]
+    [snapshot.currentUser, activeRoles]
   );
 
   const canManage = useMemo(
@@ -339,415 +339,300 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
       Boolean(
         isOwner ||
           activeRoles.some((r) => r.key === "manager") ||
-          (currentUser?.isConsultant && activeBusiness?.consultantAccessGranted)
+          (snapshot.currentUser?.isConsultant &&
+            activeBusiness?.consultantAccessGranted)
       ),
-    [isOwner, activeRoles, currentUser, activeBusiness]
+    [isOwner, activeRoles, snapshot.currentUser, activeBusiness]
   );
 
-  // Blueprint Rule: "Staff see money totals only if the owner allows it."
   const canSeeMoney = useMemo(() => {
     if (!activeBusiness) return false;
     if (isOwner) return true;
-    if (activeRoles.some((r) => r.key === "manager" || r.key === "sales")) return true;
+    if (activeRoles.some((r) => r.key === "manager" || r.key === "sales"))
+      return true;
     return activeBusiness.staffCanSeeMoney;
   }, [activeBusiness, isOwner, activeRoles]);
 
   const userNameMap = useMemo(
-    () => new Map(state.users.map((u) => [u.id, u.fullName])),
-    [state.users]
+    () => new Map(snapshot.users.map((u) => [u.id, u.fullName])),
+    [snapshot.users]
   );
 
-  const liveFlags = useMemo(() => {
+  const clearedFlagsMap = useMemo(() => {
+    const map: Record<string, { reason: string; clearedAt: string }> = {};
+    for (const t of snapshot.tasks) {
+      if (t.rescheduleReason && t.rescheduledAt) {
+        for (const p of ["flag-2h-", "flag-missed-", "flag-2d-"]) {
+          map[`${p}${t.id}`] = {
+            reason: t.rescheduleReason,
+            clearedAt: t.rescheduledAt,
+          };
+        }
+      }
+    }
+    return map;
+  }, [snapshot.tasks]);
+
+  const liveFlags = useMemo<EscalationFlag[]>(() => {
     if (!activeBusiness) return [];
     return computeLiveFlags(
       activeBusiness.id,
-      state.tasks,
-      state.checkIns,
+      snapshot.tasks,
+      snapshot.checkIns,
       userNameMap,
-      state.clearedFlags
+      clearedFlagsMap
     );
-  }, [activeBusiness, state.tasks, state.checkIns, userNameMap, state.clearedFlags]);
+  }, [
+    activeBusiness,
+    snapshot.tasks,
+    snapshot.checkIns,
+    userNameMap,
+    clearedFlagsMap,
+  ]);
 
-  const appendLog = useCallback(
-    (
-      businessId: string,
-      entityType: DeskAuditLog["entityType"],
-      entityId: string,
-      summary: string
-    ): DeskAuditLog => ({
-      id: uid("aud"),
-      businessId,
-      actorId: currentUser?.id ?? "system",
-      entityType,
-      entityId,
-      summary,
-      createdAt: new Date().toISOString(),
-    }),
-    [currentUser]
-  );
-
-  const persistSession = (uidVal: string | null) => {
-    setCurrentUserId(uidVal);
-    if (typeof window !== "undefined") {
-      if (uidVal) {
-        window.localStorage.setItem(SESSION_KEY, uidVal);
-      } else {
-        window.localStorage.removeItem(SESSION_KEY);
-      }
-    }
-  };
-
-  const signInById = useCallback((userId: string) => {
-    persistSession(userId);
-    setActiveBusinessIdState(null);
-  }, []);
-
-  const signInByEmailOrPhone = useCallback(
-    (identifier: string) => {
-      const norm = identifier.trim().toLowerCase();
-      const found = state.users.find(
-        (u) => u.emailOrPhone.toLowerCase() === norm
-      );
-      if (!found) {
+  // --- Auth Flows ---
+  const signInWithPassword = useCallback(
+    async (email: string, password: string): Promise<ActionResult> => {
+      if (!sb) {
         return {
           ok: false,
-          error: "No account found. Create a new Business account or choose a demo login.",
+          error:
+            "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to .env.local or Vercel.",
         };
       }
-      // Verify they have at least one active membership or are platform admin
-      const hasAccess =
-        found.isPlatformAdmin ||
-        found.isConsultant ||
-        state.memberships.some(
-          (m) => m.userId === found.id && m.status === "active"
-        );
-      if (!hasAccess) {
-        return {
-          ok: false,
-          error: "Access for this account has been revoked by the business owner.",
-        };
+      const { data, error } = await sb.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (error || !data.user) {
+        return { ok: false, error: error?.message || "Invalid email or password." };
       }
-      persistSession(found.id);
-      setActiveBusinessIdState(null);
+      setAuthUserId(data.user.id);
+      await loadForUser(data.user.id);
       return { ok: true };
     },
-    [state.users, state.memberships]
+    [sb, loadForUser]
   );
 
-  const signOut = useCallback(() => {
-    persistSession(null);
-    setActiveBusinessIdState(null);
-  }, []);
-
-  const setActiveBusinessId = useCallback((businessId: string) => {
-    setActiveBusinessIdState(businessId);
-  }, []);
-
-  const registerBusiness4Step = useCallback((input: RegisterBusinessInput) => {
-    const template = INDUSTRY_TEMPLATES[input.industry];
-    const nowIso = new Date().toISOString();
-    const bizId = uid("biz");
-    const userId = uid("u");
-
-    const newBiz: Business = {
-      id: bizId,
-      name: input.businessName.trim(),
-      slug: input.businessName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      industry: input.industry,
-      currency: input.currency || template.defaultCurrency,
-      monthlySalesTarget: Math.max(0, input.monthlySalesTarget),
-      staffCanSeeMoney: false,
-      consultantAccessGranted: false,
-      workflowStages: template.workflowStages,
-      subscriptionTier: "free",
-      ndpaConsentAt: nowIso,
-      createdAt: nowIso,
-    };
-
-    const newUser: DeskUser = {
-      id: userId,
-      fullName: input.ownerName.trim(),
-      emailOrPhone: input.emailOrPhone.trim().toLowerCase(),
-      avatarInitials: initialsOf(input.ownerName),
-      createdAt: nowIso,
-    };
-
-    const newRoles: CustomRole[] = template.defaultRoles.map((r) => ({
-      id: uid(`role-${r.key}`),
-      businessId: bizId,
-      key: r.key,
-      name: r.name,
-      description: r.description,
-      isSystem: true,
-    }));
-
-    const ownerRole = newRoles.find((r) => r.key === "owner")!;
-    const newMembership: Membership = {
-      id: uid("mem"),
-      businessId: bizId,
-      userId,
-      roleIds: [ownerRole.id],
-      status: "active",
-      createdAt: nowIso,
-    };
-
-    const starterGoalId = uid("goal");
-    const starterGoal: Goal = {
-      id: starterGoalId,
-      businessId: bizId,
-      title: `90-Day ${template.label} Growth Goal`,
-      description: `Reach ${input.currency} ${input.monthlySalesTarget.toLocaleString()} / month consistently.`,
-      periodDays: 90,
-      startDate: nowIso.slice(0, 10),
-      targetDate: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10),
-      targetAmount: input.monthlySalesTarget,
-    };
-
-    const starterProjectId = uid("proj");
-    const starterProject: Project = {
-      id: starterProjectId,
-      businessId: bizId,
-      goalId: starterGoalId,
-      title: `${template.label} First-30-Days Execution`,
-      description: `Auto-loaded workflow: ${template.tagline}`,
-      phase: "Phase 1 · Launch",
-      dueDate: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
-    };
-
-    const sampleTasks: DeskTask[] = template.sampleTasks.map((st) => ({
-      id: uid("t"),
-      businessId: bizId,
-      projectId: starterProjectId,
-      title: st.title,
-      ownerId: userId,
-      assignedById: userId,
-      dueAt: new Date(Date.now() + st.dueOffsetHours * 3_600_000).toISOString(),
-      status: "not_started",
-      repeat: st.repeat,
-      sopGuide: st.sopGuide,
-      requiresApproval: st.requiresApproval,
-      createdAt: nowIso,
-    }));
-
-    setState((prev) => ({
-      ...prev,
-      businesses: [newBiz, ...prev.businesses],
-      users: [...prev.users, newUser],
-      roles: [...prev.roles, ...newRoles],
-      memberships: [...prev.memberships, newMembership],
-      goals: [starterGoal, ...prev.goals],
-      projects: [starterProject, ...prev.projects],
-      tasks: [...sampleTasks, ...prev.tasks],
-      auditLogs: [
-        {
-          id: uid("aud"),
-          businessId: bizId,
-          actorId: userId,
-          entityType: "settings",
-          entityId: bizId,
-          summary: `${newUser.fullName} onboarded ${newBiz.name} (${template.label}) with NDPA 2023 consent.`,
-          createdAt: nowIso,
-        },
-        ...prev.auditLogs,
-      ],
-    }));
-
-    persistSession(userId);
-    setActiveBusinessIdState(bizId);
-    return { user: newUser, business: newBiz };
-  }, []);
-
-  const inviteWorker = useCallback(
-    (fullName: string, emailOrPhone: string, roleIds: string[]): DeskInvite => {
-      const bizId = activeBusiness?.id ?? "";
-      const token = Math.random().toString(36).slice(2, 10).toUpperCase();
-      const inv: DeskInvite = {
-        id: uid("inv"),
-        businessId: bizId,
-        fullName: fullName.trim(),
-        emailOrPhone: emailOrPhone.trim().toLowerCase(),
-        roleIds,
-        token,
-        status: "pending",
-        invitedBy: currentUser?.id ?? "",
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        invites: [inv, ...prev.invites],
-        auditLogs: [
-          appendLog(bizId, "member", inv.id, `Invited ${inv.fullName} (${inv.emailOrPhone}) — code ${token}`),
-          ...prev.auditLogs,
-        ],
-      }));
-      return inv;
-    },
-    [activeBusiness, currentUser, appendLog]
-  );
-
-  const acceptInviteDemo = useCallback(
-    (token: string) => {
-      const inv = state.invites.find(
-        (i) => i.token.toUpperCase() === token.trim().toUpperCase() && i.status === "pending"
-      );
-      if (!inv) return { ok: false, error: "Invite link/code not found or already used." };
-
-      const nowIso = new Date().toISOString();
-      const existingUser = state.users.find(
-        (u) => u.emailOrPhone.toLowerCase() === inv.emailOrPhone.toLowerCase()
-      );
-      const userId = existingUser?.id ?? uid("u");
-
-      setState((prev) => {
-        const nextUsers = existingUser
-          ? prev.users
-          : [
-              ...prev.users,
-              {
-                id: userId,
-                fullName: inv.fullName,
-                emailOrPhone: inv.emailOrPhone,
-                avatarInitials: initialsOf(inv.fullName),
-                createdAt: nowIso,
-              },
-            ];
-        const newMem: Membership = {
-          id: uid("mem"),
-          businessId: inv.businessId,
-          userId,
-          roleIds: inv.roleIds,
-          status: "active",
-          invitedBy: inv.invitedBy,
-          inviteAcceptedAt: nowIso,
-          createdAt: nowIso,
-        };
+  const registerBusiness4Step = useCallback(
+    async (input: RegisterBusinessInput): Promise<ActionResult> => {
+      if (!sb) {
         return {
-          ...prev,
-          users: nextUsers,
-          memberships: [...prev.memberships, newMem],
-          invites: prev.invites.map((i) =>
-            i.id === inv.id ? { ...i, status: "accepted" } : i
-          ),
-          auditLogs: [
-            appendLog(inv.businessId, "member", userId, `${inv.fullName} accepted invite and joined workspace.`),
-            ...prev.auditLogs,
-          ],
+          ok: false,
+          error:
+            "Supabase is not configured yet. Add your Supabase URL and Publishable Key in .env.local or Vercel.",
         };
+      }
+      const { data, error } = await sb.auth.signUp({
+        email: input.email.trim().toLowerCase(),
+        password: input.password,
+        options: { data: { full_name: input.ownerName.trim() } },
+      });
+      if (error || !data.user) {
+        return { ok: false, error: error?.message || "Could not create account." };
+      }
+      if (!data.session) {
+        return {
+          ok: true,
+          needsEmailConfirmation: true,
+        };
+      }
+      try {
+        const bizId = await provisionBusinessInSupabase(sb, data.user.id, input);
+        setAuthUserId(data.user.id);
+        setActiveBusinessIdState(bizId);
+        await loadForUser(data.user.id);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to initialize business.",
+        };
+      }
+    },
+    [sb, loadForUser]
+  );
+
+  const acceptWorkerInvite = useCallback(
+    async (
+      fullName: string,
+      email: string,
+      password: string,
+      token: string
+    ): Promise<ActionResult> => {
+      if (!sb) {
+        return {
+          ok: false,
+          error: "Supabase is not configured yet.",
+        };
+      }
+      // Try sign-in first (in case worker already belongs to another business!), else sign up
+      let uid: string | null = null;
+      const signIn = await sb.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (signIn.data.user) {
+        uid = signIn.data.user.id;
+      } else {
+        const signUp = await sb.auth.signUp({
+          email: email.trim().toLowerCase(),
+          password,
+          options: { data: { full_name: fullName.trim() } },
+        });
+        if (signUp.error || !signUp.data.user) {
+          return {
+            ok: false,
+            error: signUp.error?.message || "Could not create worker account.",
+          };
+        }
+        if (!signUp.data.session) {
+          return { ok: true, needsEmailConfirmation: true };
+        }
+        uid = signUp.data.user.id;
+      }
+
+      await sb.from("desk_users").upsert({
+        id: uid,
+        full_name: fullName.trim(),
+        email_or_phone: email.trim().toLowerCase(),
       });
 
-      persistSession(userId);
-      setActiveBusinessIdState(inv.businessId);
+      const { data: bizId, error: rpcErr } = await sb.rpc(
+        "accept_business_invite",
+        { invite_token: token.trim() }
+      );
+      if (rpcErr) {
+        return { ok: false, error: rpcErr.message };
+      }
+      setAuthUserId(uid);
+      if (bizId) setActiveBusinessIdState(String(bizId));
+      await loadForUser(uid);
       return { ok: true };
     },
-    [state.invites, state.users, appendLog]
+    [sb, loadForUser]
+  );
+
+  const signOut = useCallback(async () => {
+    if (sb) await sb.auth.signOut();
+    setAuthUserId(null);
+    setActiveBusinessIdState(null);
+    setSnapshot(EMPTY_SNAPSHOT);
+  }, [sb]);
+
+  // --- Team, Roles & Privacy ---
+  const inviteWorker = useCallback(
+    async (
+      fullName: string,
+      emailOrPhone: string,
+      roleIds: string[]
+    ): Promise<DeskInvite | null> => {
+      if (!sb || !activeBusiness || !authUserId) return null;
+      const token = Math.random().toString(36).slice(2, 10).toUpperCase();
+      const { data } = await sb
+        .from("business_invites")
+        .insert({
+          business_id: activeBusiness.id,
+          full_name: fullName.trim(),
+          email_or_phone: emailOrPhone.trim().toLowerCase(),
+          role_ids: roleIds,
+          token,
+          invited_by: authUserId,
+        })
+        .select("*")
+        .single();
+      if (data) {
+        await writeAuditLog(
+          sb,
+          activeBusiness.id,
+          authUserId,
+          "member",
+          data.id,
+          `Invited ${fullName.trim()} (${emailOrPhone.trim()}) — code ${token}`
+        );
+        await refreshWorkspace();
+        return {
+          id: data.id,
+          businessId: data.business_id,
+          fullName: data.full_name,
+          emailOrPhone: data.email_or_phone,
+          roleIds: data.role_ids || [],
+          token: data.token,
+          status: data.status,
+          invitedBy: data.invited_by,
+          createdAt: data.created_at,
+        };
+      }
+      return null;
+    },
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const removeWorker = useCallback(
-    (userId: string, reassignOpenTasksToUserId?: string) => {
-      if (!activeBusiness) return;
-      const targetName = userNameMap.get(userId) ?? "Worker";
-      const nowIso = new Date().toISOString();
+    async (userId: string, reassignOpenTasksToUserId?: string) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      await sb
+        .from("memberships")
+        .update({ status: "removed", removed_at: new Date().toISOString() })
+        .eq("business_id", activeBusiness.id)
+        .eq("user_id", userId);
 
-      setState((prev) => {
-        const nextMemberships = prev.memberships.map((m) =>
-          m.businessId === activeBusiness.id && m.userId === userId
-            ? { ...m, status: "removed" as const, removedAt: nowIso }
-            : m
-        );
-        const nextTasks = reassignOpenTasksToUserId
-          ? prev.tasks.map((t) =>
-              t.businessId === activeBusiness.id &&
-              t.ownerId === userId &&
-              t.status !== "done"
-                ? { ...t, ownerId: reassignOpenTasksToUserId }
-                : t
-            )
-          : prev.tasks;
-
-        const targetToName = reassignOpenTasksToUserId
-          ? userNameMap.get(reassignOpenTasksToUserId) ?? "manager"
-          : null;
-
-        return {
-          ...prev,
-          memberships: nextMemberships,
-          tasks: nextTasks,
-          auditLogs: [
-            appendLog(
-              activeBusiness.id,
-              "member",
-              userId,
-              `Removed ${targetName} (access revoked, history kept)${
-                targetToName ? `; open tasks reassigned to ${targetToName}` : ""
-              }.`
-            ),
-            ...prev.auditLogs,
-          ],
-        };
-      });
+      if (reassignOpenTasksToUserId) {
+        await sb
+          .from("desk_tasks")
+          .update({ owner_id: reassignOpenTasksToUserId })
+          .eq("business_id", activeBusiness.id)
+          .eq("owner_id", userId)
+          .neq("status", "done");
+      }
+      await writeAuditLog(
+        sb,
+        activeBusiness.id,
+        authUserId,
+        "member",
+        userId,
+        `Removed ${userNameMap.get(userId) ?? "worker"} (access revoked, history kept).`
+      );
+      await refreshWorkspace();
     },
-    [activeBusiness, userNameMap, appendLog]
+    [sb, activeBusiness, authUserId, userNameMap, refreshWorkspace]
   );
 
   const updateMemberRoles = useCallback(
-    (membershipId: string, roleIds: string[]) => {
-      if (!activeBusiness) return;
-      setState((prev) => ({
-        ...prev,
-        memberships: prev.memberships.map((m) =>
-          m.id === membershipId ? { ...m, roleIds } : m
-        ),
-        auditLogs: [
-          appendLog(activeBusiness.id, "role", membershipId, `Updated member role assignments.`),
-          ...prev.auditLogs,
-        ],
-      }));
+    async (membershipId: string, roleIds: string[]) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      await sb.from("memberships").update({ role_ids: roleIds }).eq("id", membershipId);
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const createCustomRole = useCallback(
-    (name: string, key: BaseRoleType, description: string) => {
-      if (!activeBusiness || !name.trim()) return;
-      const role: CustomRole = {
-        id: uid("role"),
-        businessId: activeBusiness.id,
-        key,
+    async (name: string, key: BaseRoleType, description: string) => {
+      if (!sb || !activeBusiness || !authUserId || !name.trim()) return;
+      await sb.from("business_roles").insert({
+        business_id: activeBusiness.id,
+        role_key: key,
         name: name.trim(),
         description: description.trim(),
-        isSystem: false,
-      };
-      setState((prev) => ({
-        ...prev,
-        roles: [...prev.roles, role],
-        auditLogs: [
-          appendLog(activeBusiness.id, "role", role.id, `Created custom role "${role.name}".`),
-          ...prev.auditLogs,
-        ],
-      }));
+        is_system: false,
+      });
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const renameRole = useCallback(
-    (roleId: string, newName: string) => {
-      if (!activeBusiness || !newName.trim()) return;
-      setState((prev) => ({
-        ...prev,
-        roles: prev.roles.map((r) =>
-          r.id === roleId ? { ...r, name: newName.trim() } : r
-        ),
-        auditLogs: [
-          appendLog(activeBusiness.id, "role", roleId, `Renamed role to "${newName.trim()}".`),
-          ...prev.auditLogs,
-        ],
-      }));
+    async (roleId: string, newName: string) => {
+      if (!sb || !newName.trim()) return;
+      await sb.from("business_roles").update({ name: newName.trim() }).eq("id", roleId);
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, refreshWorkspace]
   );
 
   const updateBusinessSettings = useCallback(
-    (
+    async (
       patch: Partial<
         Pick<
           Business,
@@ -755,624 +640,534 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
         >
       >
     ) => {
-      if (!activeBusiness) return;
-      setState((prev) => ({
-        ...prev,
-        businesses: prev.businesses.map((b) =>
-          b.id === activeBusiness.id ? { ...b, ...patch } : b
-        ),
-        auditLogs: [
-          appendLog(
-            activeBusiness.id,
-            "settings",
-            activeBusiness.id,
-            `Updated business settings (${Object.keys(patch).join(", ")}).`
-          ),
-          ...prev.auditLogs,
-        ],
-      }));
+      if (!sb || !activeBusiness || !authUserId) return;
+      const dbPatch: Record<string, unknown> = {};
+      if (patch.monthlySalesTarget !== undefined)
+        dbPatch.monthly_sales_target = patch.monthlySalesTarget;
+      if (patch.staffCanSeeMoney !== undefined)
+        dbPatch.staff_can_see_money = patch.staffCanSeeMoney;
+      if (patch.consultantAccessGranted !== undefined)
+        dbPatch.consultant_access_granted = patch.consultantAccessGranted;
+      if (patch.currency !== undefined) dbPatch.currency = patch.currency;
+      if (patch.name !== undefined) dbPatch.name = patch.name;
+
+      await sb.from("businesses").update(dbPatch).eq("id", activeBusiness.id);
+      await writeAuditLog(
+        sb,
+        activeBusiness.id,
+        authUserId,
+        "settings",
+        activeBusiness.id,
+        `Updated business settings (${Object.keys(patch).join(", ")}).`
+      );
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
+  // --- Tasks & Escalation ---
   const createTask = useCallback(
-    (input: CreateTaskInput) => {
-      if (!activeBusiness || !currentUser) return;
-      const newTask: DeskTask = {
-        id: uid("t"),
-        businessId: activeBusiness.id,
-        projectId: input.projectId,
-        title: input.title.trim(),
-        description: input.description?.trim(),
-        ownerId: input.ownerId,
-        assignedById: currentUser.id,
-        dueAt: input.dueAt,
-        status: "not_started",
-        repeat: input.repeat,
-        sopGuide: input.sopGuide?.trim(),
-        requiresApproval: input.requiresApproval,
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        tasks: [newTask, ...prev.tasks],
-        auditLogs: [
-          appendLog(
-            activeBusiness.id,
-            "task",
-            newTask.id,
-            `Assigned "${newTask.title}" to ${userNameMap.get(newTask.ownerId) ?? "staff"}.`
-          ),
-          ...prev.auditLogs,
-        ],
-      }));
+    async (input: CreateTaskInput) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      const { data } = await sb
+        .from("desk_tasks")
+        .insert({
+          business_id: activeBusiness.id,
+          project_id: input.projectId || null,
+          title: input.title.trim(),
+          description: input.description?.trim() || null,
+          owner_id: input.ownerId,
+          assigned_by: authUserId,
+          due_at: input.dueAt,
+          repeat_rule: input.repeat,
+          sop_guide: input.sopGuide?.trim() || null,
+          requires_approval: Boolean(input.requiresApproval),
+        })
+        .select("id")
+        .single();
+      if (data) {
+        await writeAuditLog(
+          sb,
+          activeBusiness.id,
+          authUserId,
+          "task",
+          data.id,
+          `Assigned "${input.title.trim()}" to ${userNameMap.get(input.ownerId) ?? "member"}.`
+        );
+      }
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, userNameMap, appendLog]
+    [sb, activeBusiness, authUserId, userNameMap, refreshWorkspace]
   );
 
   const updateTaskStatus = useCallback(
-    (taskId: string, status: TaskStatus, proofNote?: string, proofUrl?: string) => {
-      if (!activeBusiness) return;
-      const nowIso = new Date().toISOString();
-      setState((prev) => {
-        const target = prev.tasks.find((t) => t.id === taskId);
-        if (!target) return prev;
-        const nextTasks = prev.tasks.map((t) =>
-          t.id === taskId
-            ? {
-                ...t,
-                status,
-                proofNote: proofNote !== undefined ? proofNote : t.proofNote,
-                proofUrl: proofUrl !== undefined ? proofUrl : t.proofUrl,
-                completedAt: status === "done" ? nowIso : t.completedAt,
-              }
-            : t
-        );
-        return {
-          ...prev,
-          tasks: nextTasks,
-          auditLogs: [
-            appendLog(
-              activeBusiness.id,
-              "task",
-              taskId,
-              `Marked "${target.title}" as ${status}${proofNote ? " with proof" : ""}.`
-            ),
-            ...prev.auditLogs,
-          ],
-        };
-      });
+    async (
+      taskId: string,
+      status: TaskStatus,
+      proofNote?: string,
+      proofUrl?: string
+    ) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      await sb
+        .from("desk_tasks")
+        .update({
+          status,
+          proof_note: proofNote ?? null,
+          proof_url: proofUrl ?? null,
+          completed_at: status === "done" ? new Date().toISOString() : null,
+        })
+        .eq("id", taskId);
+      await writeAuditLog(
+        sb,
+        activeBusiness.id,
+        authUserId,
+        "task",
+        taskId,
+        `Updated task status to ${status}${proofNote ? " with proof" : ""}.`
+      );
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const rescheduleTaskWithReason = useCallback(
-    (taskId: string, newDueAt: string, reason: string) => {
-      if (!activeBusiness || !currentUser || !reason.trim()) return;
-      const nowIso = new Date().toISOString();
-      setState((prev) => {
-        const target = prev.tasks.find((t) => t.id === taskId);
-        if (!target) return prev;
-        const clearedPatch = { ...prev.clearedFlags };
-        for (const prefix of ["flag-2h-", "flag-missed-", "flag-2d-"]) {
-          clearedPatch[`${prefix}${taskId}`] = {
-            reason: reason.trim(),
-            clearedAt: nowIso,
-          };
-        }
-        return {
-          ...prev,
-          tasks: prev.tasks.map((t) =>
-            t.id === taskId
-              ? {
-                  ...t,
-                  dueAt: newDueAt,
-                  rescheduleReason: reason.trim(),
-                  rescheduledBy: currentUser.id,
-                  rescheduledAt: nowIso,
-                }
-              : t
-          ),
-          clearedFlags: clearedPatch,
-          auditLogs: [
-            appendLog(
-              activeBusiness.id,
-              "flag",
-              taskId,
-              `Rescheduled "${target.title}" and cleared flag. Reason: "${reason.trim()}"`
-            ),
-            ...prev.auditLogs,
-          ],
-        };
-      });
+    async (taskId: string, newDueAt: string, reason: string) => {
+      if (!sb || !activeBusiness || !authUserId || !reason.trim()) return;
+      await sb
+        .from("desk_tasks")
+        .update({
+          due_at: newDueAt,
+          reschedule_reason: reason.trim(),
+          rescheduled_by: authUserId,
+          rescheduled_at: new Date().toISOString(),
+        })
+        .eq("id", taskId);
+      await writeAuditLog(
+        sb,
+        activeBusiness.id,
+        authUserId,
+        "flag",
+        taskId,
+        `Rescheduled task & cleared flag. Reason: "${reason.trim()}"`
+      );
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const reassignTask = useCallback(
-    (taskId: string, newOwnerId: string) => {
-      if (!activeBusiness) return;
-      setState((prev) => {
-        const target = prev.tasks.find((t) => t.id === taskId);
-        if (!target) return prev;
-        return {
-          ...prev,
-          tasks: prev.tasks.map((t) =>
-            t.id === taskId ? { ...t, ownerId: newOwnerId } : t
-          ),
-          auditLogs: [
-            appendLog(
-              activeBusiness.id,
-              "task",
-              taskId,
-              `Reassigned "${target.title}" to ${userNameMap.get(newOwnerId) ?? "member"}.`
-            ),
-            ...prev.auditLogs,
-          ],
-        };
-      });
+    async (taskId: string, newOwnerId: string) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      await sb.from("desk_tasks").update({ owner_id: newOwnerId }).eq("id", taskId);
+      await refreshWorkspace();
     },
-    [activeBusiness, userNameMap, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const approveTask = useCallback(
-    (taskId: string) => {
-      if (!activeBusiness || !currentUser) return;
-      const nowIso = new Date().toISOString();
-      setState((prev) => {
-        const target = prev.tasks.find((t) => t.id === taskId);
-        if (!target) return prev;
-        return {
-          ...prev,
-          tasks: prev.tasks.map((t) =>
-            t.id === taskId
-              ? { ...t, status: "done", approvedBy: currentUser.id, completedAt: nowIso }
-              : t
-          ),
-          auditLogs: [
-            appendLog(
-              activeBusiness.id,
-              "task",
-              taskId,
-              `Approved submitted work "${target.title}".`
-            ),
-            ...prev.auditLogs,
-          ],
-        };
-      });
+    async (taskId: string) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      await sb
+        .from("desk_tasks")
+        .update({
+          status: "done",
+          approved_by: authUserId,
+          completed_at: new Date().toISOString(),
+        })
+        .eq("id", taskId);
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
+  // --- Daily Check-In ---
   const submitDailyCheckIn = useCallback(
-    (input: SubmitCheckInInput) => {
-      if (!activeBusiness || !currentUser) return;
+    async (input: SubmitCheckInInput) => {
+      if (!sb || !activeBusiness || !authUserId) return;
       const today = new Date().toISOString().slice(0, 10);
-      const myBizTasks = state.tasks.filter(
-        (t) => t.businessId === activeBusiness.id && t.ownerId === currentUser.id
+      const myBizTasks = snapshot.tasks.filter(
+        (t) => t.businessId === activeBusiness.id && t.ownerId === authUserId
       );
       const actualTasksTotal = myBizTasks.length;
       const actualTasksDone = myBizTasks.filter((t) => t.status === "done").length;
 
-      const ci: DailyCheckIn = {
-        id: uid("ci"),
-        businessId: activeBusiness.id,
-        userId: currentUser.id,
-        checkInDate: today,
-        fulfilledResponsibilities: input.fulfilledResponsibilities,
-        metTodayGoal: input.metTodayGoal,
-        blockerNote: input.blockerNote.trim(),
-        actualTasksTotal,
-        actualTasksDone,
-        createdAt: new Date().toISOString(),
-      };
-
-      setState((prev) => ({
-        ...prev,
-        checkIns: [
-          ci,
-          ...prev.checkIns.filter(
-            (x) =>
-              !(
-                x.businessId === activeBusiness.id &&
-                x.userId === currentUser.id &&
-                x.checkInDate === today
-              )
-          ),
-        ],
-        auditLogs: [
-          appendLog(
-            activeBusiness.id,
-            "task",
-            ci.id,
-            `${currentUser.fullName} submitted closing check-in (Actual: ${actualTasksDone}/${actualTasksTotal} tasks done).`
-          ),
-          ...prev.auditLogs,
-        ],
-      }));
+      await sb.from("daily_check_ins").upsert(
+        {
+          business_id: activeBusiness.id,
+          user_id: authUserId,
+          check_in_date: today,
+          fulfilled_responsibilities: input.fulfilledResponsibilities,
+          met_today_goal: input.metTodayGoal,
+          blocker_note: input.blockerNote.trim(),
+          actual_tasks_total: actualTasksTotal,
+          actual_tasks_done: actualTasksDone,
+        },
+        { onConflict: "business_id,user_id,check_in_date" }
+      );
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, state.tasks, appendLog]
+    [sb, activeBusiness, authUserId, snapshot.tasks, refreshWorkspace]
   );
 
+  // --- Money, Orders & Expenses ---
   const createOrder = useCallback(
-    (input: CreateOrderInput) => {
-      if (!activeBusiness || !currentUser) return;
-      const nowIso = new Date().toISOString();
-      const firstStage =
+    async (input: CreateOrderInput) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      const stageId =
         input.stageId || activeBusiness.workflowStages[0]?.id || "order";
-      const orderId = uid("ord");
-      const payments: PaymentEntry[] =
-        input.initialPayment > 0
-          ? [
-              {
-                id: uid("pay"),
-                amount: Math.min(input.totalAmount, input.initialPayment),
-                paidAt: nowIso,
-                method: input.method,
-              },
-            ]
-          : [];
-      const order: DeskSaleOrder = {
-        id: orderId,
-        businessId: activeBusiness.id,
-        customerName: input.customerName.trim(),
-        customerPhone: input.customerPhone?.trim(),
-        description: input.description.trim(),
-        stageId: firstStage,
-        totalAmount: input.totalAmount,
-        payments,
-        recordedBy: currentUser.id,
-        createdAt: nowIso,
-      };
-      setState((prev) => ({
-        ...prev,
-        orders: [order, ...prev.orders],
-        auditLogs: [
-          appendLog(
-            activeBusiness.id,
-            "order",
-            orderId,
-            `Recorded order for ${order.customerName} (${activeBusiness.currency} ${order.totalAmount.toLocaleString()}).`
-          ),
-          ...prev.auditLogs,
-        ],
-      }));
+      const { data: ord } = await sb
+        .from("desk_orders")
+        .insert({
+          business_id: activeBusiness.id,
+          customer_name: input.customerName.trim(),
+          customer_phone: input.customerPhone?.trim() || null,
+          description: input.description.trim(),
+          stage_id: stageId,
+          total_amount: input.totalAmount,
+          recorded_by: authUserId,
+        })
+        .select("id")
+        .single();
+
+      if (ord && input.initialPayment > 0) {
+        await sb.from("desk_payments").insert({
+          business_id: activeBusiness.id,
+          order_id: ord.id,
+          amount: Math.min(input.totalAmount, input.initialPayment),
+          method: input.method,
+          recorded_by: authUserId,
+        });
+      }
+      if (ord) {
+        await writeAuditLog(
+          sb,
+          activeBusiness.id,
+          authUserId,
+          "order",
+          ord.id,
+          `Recorded order for ${input.customerName.trim()} (${activeBusiness.currency} ${input.totalAmount.toLocaleString()}).`
+        );
+      }
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const updateOrderStage = useCallback(
-    (orderId: string, stageId: string) => {
-      if (!activeBusiness) return;
-      setState((prev) => {
-        const ord = prev.orders.find((o) => o.id === orderId);
-        if (!ord) return prev;
-        return {
-          ...prev,
-          orders: prev.orders.map((o) =>
-            o.id === orderId ? { ...o, stageId } : o
-          ),
-          auditLogs: [
-            appendLog(
-              activeBusiness.id,
-              "order",
-              orderId,
-              `Moved ${ord.customerName}'s order to stage "${stageId}".`
-            ),
-            ...prev.auditLogs,
-          ],
-        };
-      });
+    async (orderId: string, stageId: string) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      await sb.from("desk_orders").update({ stage_id: stageId }).eq("id", orderId);
+      await writeAuditLog(
+        sb,
+        activeBusiness.id,
+        authUserId,
+        "order",
+        orderId,
+        `Moved order to stage "${stageId}".`
+      );
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const addOrderPayment = useCallback(
-    (orderId: string, amount: number, method: PaymentEntry["method"], note?: string) => {
-      if (!activeBusiness || amount <= 0) return;
-      const pay: PaymentEntry = {
-        id: uid("pay"),
-        amount,
-        paidAt: new Date().toISOString(),
-        method,
-        note,
-      };
-      setState((prev) => {
-        const ord = prev.orders.find((o) => o.id === orderId);
-        if (!ord) return prev;
-        return {
-          ...prev,
-          orders: prev.orders.map((o) =>
-            o.id === orderId ? { ...o, payments: [...o.payments, pay] } : o
-          ),
-          auditLogs: [
-            appendLog(
-              activeBusiness.id,
-              "payment",
-              pay.id,
-              `Logged ${method.toUpperCase()} payment of ${activeBusiness.currency} ${amount.toLocaleString()} for ${ord.customerName}.`
-            ),
-            ...prev.auditLogs,
-          ],
-        };
-      });
+    async (
+      orderId: string,
+      amount: number,
+      method: PaymentEntry["method"],
+      note?: string
+    ) => {
+      if (!sb || !activeBusiness || !authUserId || amount <= 0) return;
+      const { data } = await sb
+        .from("desk_payments")
+        .insert({
+          business_id: activeBusiness.id,
+          order_id: orderId,
+          amount,
+          method,
+          note: note || null,
+          recorded_by: authUserId,
+        })
+        .select("id")
+        .single();
+      if (data) {
+        await writeAuditLog(
+          sb,
+          activeBusiness.id,
+          authUserId,
+          "payment",
+          data.id,
+          `Logged ${method.toUpperCase()} payment of ${activeBusiness.currency} ${amount.toLocaleString()}.`
+        );
+      }
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const createExpense = useCallback(
-    (input: CreateExpenseInput) => {
-      if (!activeBusiness || !currentUser || input.amount <= 0) return;
-      const exp: DeskExpense = {
-        id: uid("exp"),
-        businessId: activeBusiness.id,
-        category: input.category,
-        description: input.description.trim(),
-        amount: input.amount,
-        isDebt: Boolean(input.isDebt),
-        spentAt: new Date().toISOString(),
-        recordedBy: currentUser.id,
-      };
-      setState((prev) => ({
-        ...prev,
-        expenses: [exp, ...prev.expenses],
-        auditLogs: [
-          appendLog(
-            activeBusiness.id,
-            "expense",
-            exp.id,
-            `Logged ${exp.isDebt ? "debt" : "expense"}: ${exp.description} (${activeBusiness.currency} ${exp.amount.toLocaleString()}).`
-          ),
-          ...prev.auditLogs,
-        ],
-      }));
+    async (input: CreateExpenseInput) => {
+      if (!sb || !activeBusiness || !authUserId || input.amount <= 0) return;
+      const { data } = await sb
+        .from("desk_expenses")
+        .insert({
+          business_id: activeBusiness.id,
+          category: input.category,
+          description: input.description.trim(),
+          amount: input.amount,
+          is_debt: Boolean(input.isDebt),
+          recorded_by: authUserId,
+        })
+        .select("id")
+        .single();
+      if (data) {
+        await writeAuditLog(
+          sb,
+          activeBusiness.id,
+          authUserId,
+          "expense",
+          data.id,
+          `Logged ${input.isDebt ? "debt" : "expense"}: ${input.description.trim()}.`
+        );
+      }
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
+  // --- Goals & Projects ---
   const createGoal = useCallback(
-    (title: string, description: string, periodDays: number, targetAmount?: number) => {
-      if (!activeBusiness || !title.trim()) return;
-      const now = new Date();
-      const goal: Goal = {
-        id: uid("goal"),
-        businessId: activeBusiness.id,
+    async (
+      title: string,
+      description: string,
+      periodDays: number,
+      targetAmount?: number
+    ) => {
+      if (!sb || !activeBusiness || !title.trim()) return;
+      await sb.from("desk_goals").insert({
+        business_id: activeBusiness.id,
         title: title.trim(),
         description: description.trim(),
-        periodDays,
-        startDate: now.toISOString().slice(0, 10),
-        targetDate: new Date(now.getTime() + periodDays * 86_400_000)
+        period_days: periodDays,
+        target_date: new Date(Date.now() + periodDays * 86_400_000)
           .toISOString()
           .slice(0, 10),
-        targetAmount,
-      };
-      setState((prev) => ({ ...prev, goals: [goal, ...prev.goals] }));
+        target_amount: targetAmount ?? null,
+      });
+      await refreshWorkspace();
     },
-    [activeBusiness]
+    [sb, activeBusiness, refreshWorkspace]
   );
 
   const createProject = useCallback(
-    (goalId: string, title: string, description: string, phase: string, dueDate: string) => {
-      if (!activeBusiness || !title.trim()) return;
-      const proj: Project = {
-        id: uid("proj"),
-        businessId: activeBusiness.id,
-        goalId,
+    async (
+      goalId: string,
+      title: string,
+      description: string,
+      phase: string,
+      dueDate: string
+    ) => {
+      if (!sb || !activeBusiness || !title.trim()) return;
+      await sb.from("desk_projects").insert({
+        business_id: activeBusiness.id,
+        goal_id: goalId || null,
         title: title.trim(),
         description: description.trim(),
         phase: phase.trim() || "Phase 1",
-        dueDate,
-      };
-      setState((prev) => ({ ...prev, projects: [proj, ...prev.projects] }));
+        due_date: dueDate,
+      });
+      await refreshWorkspace();
     },
-    [activeBusiness]
+    [sb, activeBusiness, refreshWorkspace]
   );
 
+  // --- V2: Stock, Purchases & Customers ---
   const createStockItem = useCallback(
-    (name: string, quantity: number, unit: string, reorderLevel: number) => {
-      if (!activeBusiness || !name.trim()) return;
-      const item: StockItem = {
-        id: uid("stk"),
-        businessId: activeBusiness.id,
-        name: name.trim(),
-        quantity: Math.max(0, quantity),
-        unit: unit.trim() || "pcs",
-        reorderLevel: Math.max(0, reorderLevel),
-        updatedAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        stockItems: [item, ...prev.stockItems],
-        auditLogs: [
-          appendLog(activeBusiness.id, "stock", item.id, `Added stock item "${item.name}" (${item.quantity} ${item.unit}, reorder at ${item.reorderLevel}).`),
-          ...prev.auditLogs,
-        ],
-      }));
+    async (name: string, quantity: number, unit: string, reorderLevel: number) => {
+      if (!sb || !activeBusiness || !authUserId || !name.trim()) return;
+      const { data } = await sb
+        .from("stock_items")
+        .insert({
+          business_id: activeBusiness.id,
+          name: name.trim(),
+          quantity: Math.max(0, quantity),
+          unit: unit.trim() || "pcs",
+          reorder_level: Math.max(0, reorderLevel),
+        })
+        .select("id")
+        .single();
+      if (data) {
+        await writeAuditLog(
+          sb,
+          activeBusiness.id,
+          authUserId,
+          "stock",
+          data.id,
+          `Added stock "${name.trim()}" (${quantity} ${unit}).`
+        );
+      }
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const adjustStockQuantity = useCallback(
-    (stockItemId: string, delta: number, reason: string) => {
-      if (!activeBusiness) return;
-      const nowIso = new Date().toISOString();
-      setState((prev) => {
-        const target = prev.stockItems.find((s) => s.id === stockItemId);
-        if (!target) return prev;
-        const nextQty = Math.max(0, target.quantity + delta);
-        return {
-          ...prev,
-          stockItems: prev.stockItems.map((s) =>
-            s.id === stockItemId ? { ...s, quantity: nextQty, updatedAt: nowIso } : s
-          ),
-          auditLogs: [
-            appendLog(activeBusiness.id, "stock", stockItemId, `Stock "${target.name}" ${delta >= 0 ? "+" : ""}${delta} → ${nextQty} ${target.unit} (${reason}).`),
-            ...prev.auditLogs,
-          ],
-        };
-      });
+    async (stockItemId: string, delta: number, reason: string) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      const item = snapshot.stockItems.find((s) => s.id === stockItemId);
+      if (!item) return;
+      const nextQty = Math.max(0, item.quantity + delta);
+      await sb
+        .from("stock_items")
+        .update({ quantity: nextQty, updated_at: new Date().toISOString() })
+        .eq("id", stockItemId);
+      await writeAuditLog(
+        sb,
+        activeBusiness.id,
+        authUserId,
+        "stock",
+        stockItemId,
+        `Stock "${item.name}" ${delta >= 0 ? "+" : ""}${delta} → ${nextQty} (${reason}).`
+      );
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, authUserId, snapshot.stockItems, refreshWorkspace]
   );
 
   const recordPurchase = useCallback(
-    (description: string, quantity: number, totalCost: number, stockItemId?: string, receiptNote?: string) => {
-      if (!activeBusiness || !currentUser || !description.trim()) return;
-      const nowIso = new Date().toISOString();
-      const pur: PurchaseRecord = {
-        id: uid("pur"),
-        businessId: activeBusiness.id,
-        stockItemId,
+    async (
+      description: string,
+      quantity: number,
+      totalCost: number,
+      stockItemId?: string,
+      receiptNote?: string
+    ) => {
+      if (!sb || !activeBusiness || !authUserId || !description.trim()) return;
+      await sb.from("purchases").insert({
+        business_id: activeBusiness.id,
+        stock_item_id: stockItemId || null,
         description: description.trim(),
         quantity: Math.max(1, quantity),
-        totalCost: Math.max(0, totalCost),
-        receiptNote: receiptNote?.trim(),
-        recordedBy: currentUser.id,
-        purchasedAt: nowIso,
-      };
-      const exp: DeskExpense = {
-        id: uid("exp"),
-        businessId: activeBusiness.id,
+        total_cost: Math.max(0, totalCost),
+        receipt_note: receiptNote?.trim() || null,
+        recorded_by: authUserId,
+      });
+      await sb.from("desk_expenses").insert({
+        business_id: activeBusiness.id,
         category: "Stock Purchase",
-        description: pur.description,
-        amount: pur.totalCost,
-        spentAt: nowIso,
-        isDebt: false,
-        recordedBy: currentUser.id,
-      };
-      setState((prev) => ({
-        ...prev,
-        purchases: [pur, ...prev.purchases],
-        expenses: [exp, ...prev.expenses],
-        stockItems: stockItemId
-          ? prev.stockItems.map((s) =>
-              s.id === stockItemId
-                ? { ...s, quantity: s.quantity + pur.quantity, updatedAt: nowIso }
-                : s
-            )
-          : prev.stockItems,
-        auditLogs: [
-          appendLog(activeBusiness.id, "stock", pur.id, `Recorded purchase "${pur.description}" (${activeBusiness.currency} ${pur.totalCost.toLocaleString()}).`),
-          ...prev.auditLogs,
-        ],
-      }));
+        description: description.trim(),
+        amount: Math.max(0, totalCost),
+        is_debt: false,
+        recorded_by: authUserId,
+      });
+      if (stockItemId) {
+        const item = snapshot.stockItems.find((s) => s.id === stockItemId);
+        if (item) {
+          await sb
+            .from("stock_items")
+            .update({
+              quantity: item.quantity + Math.max(1, quantity),
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", stockItemId);
+        }
+      }
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, appendLog]
+    [sb, activeBusiness, authUserId, snapshot.stockItems, refreshWorkspace]
   );
 
   const createCustomer = useCallback(
-    (fullName: string, phone: string, notes?: string, followUpDate?: string) => {
-      if (!activeBusiness || !fullName.trim()) return;
-      const cust: CustomerRecord = {
-        id: uid("cust"),
-        businessId: activeBusiness.id,
-        fullName: fullName.trim(),
+    async (
+      fullName: string,
+      phone: string,
+      notes?: string,
+      followUpDate?: string
+    ) => {
+      if (!sb || !activeBusiness || !fullName.trim()) return;
+      await sb.from("customers").insert({
+        business_id: activeBusiness.id,
+        full_name: fullName.trim(),
         phone: phone.trim(),
-        notes: notes?.trim(),
-        followUpDate: followUpDate || undefined,
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        customers: [cust, ...prev.customers],
-        auditLogs: [
-          appendLog(activeBusiness.id, "customer", cust.id, `Added customer ${cust.fullName}.`),
-          ...prev.auditLogs,
-        ],
-      }));
+        notes: notes?.trim() || null,
+        follow_up_date: followUpDate || null,
+      });
+      await refreshWorkspace();
     },
-    [activeBusiness, appendLog]
+    [sb, activeBusiness, refreshWorkspace]
   );
 
   const updateCustomerFollowUp = useCallback(
-    (customerId: string, followUpDate: string) => {
-      if (!activeBusiness) return;
-      setState((prev) => ({
-        ...prev,
-        customers: prev.customers.map((c) =>
-          c.id === customerId ? { ...c, followUpDate } : c
-        ),
-      }));
+    async (customerId: string, followUpDate: string) => {
+      if (!sb) return;
+      await sb
+        .from("customers")
+        .update({ follow_up_date: followUpDate || null })
+        .eq("id", customerId);
+      await refreshWorkspace();
     },
-    [activeBusiness]
+    [sb, refreshWorkspace]
   );
 
+  // --- V3: Meetings (Groq AI), Lessons & Platform Admin ---
   const saveMeetingWithDrafts = useCallback(
-    (
+    async (
       title: string,
       notesText: string,
       drafts: Omit<DraftMeetingAction, "id" | "approved">[]
     ) => {
-      if (!activeBusiness || !currentUser) return;
-      const mtg: MeetingRecord = {
-        id: uid("mtg"),
-        businessId: activeBusiness.id,
-        title: title.trim() || "Team Meeting",
-        notesText: notesText.trim(),
-        draftActions: drafts.map((d) => ({ ...d, id: uid("da"), approved: false })),
-        createdBy: currentUser.id,
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        meetings: [mtg, ...prev.meetings],
-        auditLogs: [
-          appendLog(activeBusiness.id, "meeting", mtg.id, `Uploaded meeting "${mtg.title}" with ${mtg.draftActions.length} AI-drafted action points.`),
-          ...prev.auditLogs,
-        ],
+      if (!sb || !activeBusiness || !authUserId) return;
+      const draftActions: DraftMeetingAction[] = drafts.map((d, i) => ({
+        ...d,
+        id: `da-${Date.now()}-${i}`,
+        approved: false,
       }));
+      await sb.from("meetings").insert({
+        business_id: activeBusiness.id,
+        title: title.trim() || "Team Meeting",
+        notes_text: notesText.trim(),
+        draft_actions: draftActions,
+        created_by: authUserId,
+      });
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, appendLog]
+    [sb, activeBusiness, authUserId, refreshWorkspace]
   );
 
   const approveMeetingActionToTask = useCallback(
-    (meetingId: string, draftId: string, ownerId: string) => {
-      if (!activeBusiness || !currentUser) return;
-      const nowIso = new Date().toISOString();
-      setState((prev) => {
-        const mtg = prev.meetings.find((m) => m.id === meetingId);
-        const draft = mtg?.draftActions.find((d) => d.id === draftId);
-        if (!mtg || !draft || draft.approved) return prev;
+    async (meetingId: string, draftId: string, ownerId: string) => {
+      if (!sb || !activeBusiness || !authUserId) return;
+      const mtg = snapshot.meetings.find((m) => m.id === meetingId);
+      const draft = mtg?.draftActions.find((d) => d.id === draftId);
+      if (!mtg || !draft || draft.approved) return;
 
-        const newTask: DeskTask = {
-          id: uid("t"),
-          businessId: activeBusiness.id,
-          title: draft.title,
-          description: `Approved from meeting: ${mtg.title}`,
-          ownerId,
-          assignedById: currentUser.id,
-          dueAt: new Date(Date.now() + draft.dueInDays * 86_400_000).toISOString(),
-          status: "not_started",
-          repeat: "none",
-          createdAt: nowIso,
-        };
-
-        return {
-          ...prev,
-          tasks: [newTask, ...prev.tasks],
-          meetings: prev.meetings.map((m) =>
-            m.id === meetingId
-              ? {
-                  ...m,
-                  approvedAt: nowIso,
-                  draftActions: m.draftActions.map((d) =>
-                    d.id === draftId ? { ...d, approved: true } : d
-                  ),
-                }
-              : m
-          ),
-          auditLogs: [
-            appendLog(activeBusiness.id, "meeting", newTask.id, `Approved meeting action "${draft.title}" as live task.`),
-            ...prev.auditLogs,
-          ],
-        };
+      await sb.from("desk_tasks").insert({
+        business_id: activeBusiness.id,
+        title: draft.title,
+        description: `Approved from meeting: ${mtg.title}`,
+        owner_id: ownerId,
+        assigned_by: authUserId,
+        due_at: new Date(Date.now() + draft.dueInDays * 86_400_000).toISOString(),
+        repeat_rule: "none",
       });
+
+      const updatedDrafts = mtg.draftActions.map((d) =>
+        d.id === draftId ? { ...d, approved: true } : d
+      );
+      await sb
+        .from("meetings")
+        .update({
+          draft_actions: updatedDrafts,
+          approved_at: new Date().toISOString(),
+        })
+        .eq("id", meetingId);
+      await refreshWorkspace();
     },
-    [activeBusiness, currentUser, appendLog]
+    [sb, activeBusiness, authUserId, snapshot.meetings, refreshWorkspace]
   );
 
   const publishLesson = useCallback(
-    (
+    async (
       title: string,
       summary: string,
       category: LessonItem["category"],
@@ -1380,47 +1175,39 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
       format: LessonItem["format"],
       durationMinutes: number
     ) => {
-      if (!title.trim()) return;
-      const les: LessonItem = {
-        id: uid("les"),
+      if (!sb || !title.trim()) return;
+      await sb.from("lessons").insert({
         title: title.trim(),
         summary: summary.trim(),
         category,
         industry,
         format,
-        durationMinutes: Math.max(1, durationMinutes),
-        isPublished: true,
-        createdAt: new Date().toISOString(),
-      };
-      setState((prev) => ({ ...prev, lessons: [les, ...prev.lessons] }));
+        duration_minutes: Math.max(1, durationMinutes),
+        is_published: true,
+      });
+      await refreshWorkspace();
     },
-    []
+    [sb, refreshWorkspace]
   );
 
   const updateSubscriptionTier = useCallback(
-    (businessId: string, tier: Business["subscriptionTier"]) => {
-      setState((prev) => ({
-        ...prev,
-        businesses: prev.businesses.map((b) =>
-          b.id === businessId ? { ...b, subscriptionTier: tier } : b
-        ),
-      }));
+    async (businessId: string, tier: Business["subscriptionTier"]) => {
+      if (!sb) return;
+      await sb
+        .from("businesses")
+        .update({ subscription_tier: tier })
+        .eq("id", businessId);
+      await refreshWorkspace();
     },
-    []
+    [sb, refreshWorkspace]
   );
-
-  const resetDemoState = useCallback(() => {
-    setState(DEFAULT_DESK_STATE);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(STORE_KEY, JSON.stringify(DEFAULT_DESK_STATE));
-    }
-  }, []);
 
   const value = useMemo<BusinessDeskContextValue>(
     () => ({
-      ...state,
+      ...snapshot,
       hydrated,
-      currentUser,
+      supabaseReady,
+      loadingData,
       activeBusiness,
       accessibleBusinesses,
       activeMembership,
@@ -1429,13 +1216,13 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
       isOwner,
       canSeeMoney,
       liveFlags,
-      signInById,
-      signInByEmailOrPhone,
-      signOut,
-      setActiveBusinessId,
+      refreshWorkspace,
+      setActiveBusinessId: setActiveBusinessIdState,
+      signInWithPassword,
       registerBusiness4Step,
+      acceptWorkerInvite,
+      signOut,
       inviteWorker,
-      acceptInviteDemo,
       removeWorker,
       updateMemberRoles,
       createCustomRole,
@@ -1462,12 +1249,12 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
       approveMeetingActionToTask,
       publishLesson,
       updateSubscriptionTier,
-      resetDemoState,
     }),
     [
-      state,
+      snapshot,
       hydrated,
-      currentUser,
+      supabaseReady,
+      loadingData,
       activeBusiness,
       accessibleBusinesses,
       activeMembership,
@@ -1476,13 +1263,12 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
       isOwner,
       canSeeMoney,
       liveFlags,
-      signInById,
-      signInByEmailOrPhone,
-      signOut,
-      setActiveBusinessId,
+      refreshWorkspace,
+      signInWithPassword,
       registerBusiness4Step,
+      acceptWorkerInvite,
+      signOut,
       inviteWorker,
-      acceptInviteDemo,
       removeWorker,
       updateMemberRoles,
       createCustomRole,
@@ -1509,7 +1295,6 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
       approveMeetingActionToTask,
       publishLesson,
       updateSubscriptionTier,
-      resetDemoState,
     ]
   );
 
