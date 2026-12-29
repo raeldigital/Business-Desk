@@ -1,5 +1,5 @@
 // ============================================================================
-// BUSINESS DESK (by The Refinery) — Version 1 Core Domain Types
+// BUSINESS DESK (by The Refinery) — Complete V1 + V2 + V3 Domain Types
 // Aligned 1-to-1 with the 4-page Business Desk Developer Blueprint
 // ============================================================================
 
@@ -16,27 +16,21 @@ export type BaseRoleType =
   | "consultant";
 
 export type TaskStatus = "not_started" | "in_progress" | "done" | "submitted";
-
 export type TaskRepeat = "none" | "daily" | "weekly" | "monthly";
-
 export type ProjectStatus = "on_track" | "at_risk" | "off_track" | "completed";
-
 export type FlagKind =
   | "due_soon_2h"
   | "deadline_missed"
   | "checkin_missed"
   | "missed_2_days"
   | "three_misses_week";
-
 export type FlagSeverity = "amber" | "red";
-
 export type FlagAudience = "assignee" | "manager" | "owner";
 
 export interface CustomRole {
   id: string;
   businessId: string;
   key: BaseRoleType;
-  /** Owner can rename any role or create custom ones */
   name: string;
   description: string;
   isSystem: boolean;
@@ -55,14 +49,11 @@ export interface Business {
   industry: IndustryKey;
   currency: string;
   monthlySalesTarget: number;
-  /** Staff see money totals ONLY if the owner allows it */
   staffCanSeeMoney: boolean;
-  /** An outside consultant sees a business ONLY while the owner grants access */
   consultantAccessGranted: boolean;
   consultantName?: string;
   workflowStages: WorkflowStage[];
   subscriptionTier: "free" | "growth" | "enterprise";
-  /** NDPA 2023 consent timestamp */
   ndpaConsentAt: string;
   createdAt: string;
 }
@@ -77,7 +68,6 @@ export interface DeskUser {
   createdAt: string;
 }
 
-/** One person can belong to several businesses with a single login */
 export interface Membership {
   id: string;
   businessId: string;
@@ -130,19 +120,15 @@ export interface DeskTask {
   projectId?: string;
   title: string;
   description?: string;
-  /** Strictly ONE owner */
   ownerId: string;
   assignedById: string;
   dueAt: string;
   status: TaskStatus;
   repeat: TaskRepeat;
-  /** Step-by-step guide attached to recurring work */
   sopGuide?: string;
-  /** Proof of completion (note, photo filename, or link) */
   proofNote?: string;
   proofUrl?: string;
   completedAt?: string;
-  /** Last reschedule reason logged by manager (clears active flag) */
   rescheduleReason?: string;
   rescheduledBy?: string;
   rescheduledAt?: string;
@@ -155,12 +141,10 @@ export interface DailyCheckIn {
   id: string;
   businessId: string;
   userId: string;
-  /** YYYY-MM-DD */
   checkInDate: string;
   fulfilledResponsibilities: boolean;
   metTodayGoal: boolean;
   blockerNote: string;
-  /** Snapshot of actual tasks compared with self-report */
   actualTasksTotal: number;
   actualTasksDone: number;
   createdAt: string;
@@ -194,6 +178,7 @@ export interface PaymentEntry {
 export interface DeskSaleOrder {
   id: string;
   businessId: string;
+  customerId?: string;
   customerName: string;
   customerPhone?: string;
   description: string;
@@ -215,11 +200,95 @@ export interface DeskExpense {
   recordedBy: string;
 }
 
+// ============================================================================
+// VERSION 2 ENTITIES: Stock, Purchases, Customers & Follow-Ups
+// ============================================================================
+
+export interface StockItem {
+  id: string;
+  businessId: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  reorderLevel: number;
+  updatedAt: string;
+}
+
+export interface PurchaseRecord {
+  id: string;
+  businessId: string;
+  stockItemId?: string;
+  description: string;
+  quantity: number;
+  totalCost: number;
+  receiptNote?: string;
+  recordedBy: string;
+  purchasedAt: string;
+}
+
+export interface CustomerRecord {
+  id: string;
+  businessId: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  notes?: string;
+  followUpDate?: string;
+  createdAt: string;
+}
+
+// ============================================================================
+// VERSION 3 ENTITIES: Meetings (Groq AI Action Drafting) & Learning Library
+// ============================================================================
+
+export interface DraftMeetingAction {
+  id: string;
+  title: string;
+  suggestedOwnerName: string;
+  dueInDays: number;
+  approved: boolean;
+}
+
+export interface MeetingRecord {
+  id: string;
+  businessId: string;
+  title: string;
+  notesText: string;
+  draftActions: DraftMeetingAction[];
+  approvedAt?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LessonItem {
+  id: string;
+  industry: IndustryKey | "all";
+  category: "industry_skill" | "leadership" | "sales";
+  title: string;
+  summary: string;
+  format: "video" | "reading";
+  durationMinutes: number;
+  contentUrl?: string;
+  isPublished: boolean;
+  createdAt: string;
+}
+
 export interface DeskAuditLog {
   id: string;
   businessId: string;
   actorId: string;
-  entityType: "order" | "payment" | "expense" | "task" | "flag" | "member" | "role" | "settings";
+  entityType:
+    | "order"
+    | "payment"
+    | "expense"
+    | "task"
+    | "flag"
+    | "member"
+    | "role"
+    | "stock"
+    | "customer"
+    | "meeting"
+    | "settings";
   entityId: string;
   summary: string;
   createdAt: string;

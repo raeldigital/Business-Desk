@@ -32,7 +32,7 @@ create table if not exists public.businesses (
 create index if not exists businesses_consultant_idx on public.businesses (consultant_user_id);
 
 create table if not exists public.desk_users (
-  id uuid primary key references auth.users(id) on delete cascade,
+  id uuid primary key references auth.use rs(id) on delete cascade,
   full_name text not null,
   email_or_phone text not null,
   is_platform_admin boolean not null default false,

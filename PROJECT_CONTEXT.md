@@ -116,12 +116,16 @@ Built as **one configurable workflow engine** (stages, roles, fields stored as d
 ## 6. Official Build Order & Current Migration Status
 
 ### Current Repository Status
-- **Business Desk Version 1 is implemented** in Next.js 16 + TypeScript + Tailwind CSS v4 + Supabase SSR with The Refinery brand identity (`public/brand/logo.jpg`).
-- New V1 modules: `src/types/business-desk.ts`, `src/lib/industry-templates.ts`, `src/lib/business-health.ts`, `src/lib/business-desk-seed.ts`, `src/context/BusinessDeskStore.tsx`, `src/components/desk/*`, and `supabase/migrations/0002_business_desk_v1.sql`.
-- *(Legacy consulting prototype files remain in `src/components/workspace/` and `0001_refinery_work_system.sql` as reference until removed.)*
+- **Business Desk V1 + V2 + V3 are fully implemented** in Next.js 16 + TypeScript + Tailwind CSS v4 + Supabase SSR + Groq Free Tier AI (`llama-3.3-70b-versatile`).
+- Legacy consulting-only prototype files have been removed so the codebase is 100% pure Business Desk.
+- Key modules:
+  - `src/types/business-desk.ts`, `src/lib/industry-templates.ts`, `src/lib/business-health.ts`, `src/context/BusinessDeskStore.tsx`
+  - `src/app/api/ai/meeting-actions/route.ts` & `src/app/api/ai/coaching/route.ts` (Groq Free Tier with local fallback)
+  - `src/lib/supabase/desk-service.ts` + `supabase/migrations/0002_business_desk_v1.sql`
+  - `src/components/desk/` (`DeskShell`, `DeskHomeView`, `DeskTasksView`, `DeskCheckInView`, `DeskMoneyView`, `DeskOperationsView`, `DeskReviewView`, `DeskGrowthView`, `DeskTeamView`)
 
 ### Phased Build Order (from Blueprint Page 4)
-1. **Version 1 (Core MVP) — Built:**
+1. **Version 1 (Core MVP) — Complete:**
    - [x] Business 4-step sign-up (industry, currency, monthly sales target, auto-loaded roles/workflow/sample tasks) + OTP/password & NDPA 2023 consent flow
    - [x] Worker invite links/codes, multi-business single login, instant removal with open-task reassignment
    - [x] Customizable roles (rename/create/multi-role) + Owner/Manager/Staff/Platform Admin/Consultant dashboards
@@ -130,12 +134,17 @@ Built as **one configurable workflow engine** (stages, roles, fields stored as d
    - [x] **Escalation Flag Engine** (2h reminder, missed deadline/check-in, 2-day manager escalation, 3-in-week owner escalation, reschedule-with-reason to clear)
    - [x] Manual **Sales/Orders, Payments, Expenses, Debts, Cash at Hand & Profit** + exact **Sales Health %** formula + Owner toggle for staff money visibility & consultant access
    - [x] Full multi-tenant Supabase SQL migration (`0002_business_desk_v1.sql`) with server-side RLS
-2. **Version 2 (Operations & Growth):**
-   - [ ] Full Stock & Purchasing UI with low-stock reorder alerts
-   - [ ] Customer history & follow-ups UI
-   - [ ] 1-page **Weekly Review** (health score + 3 things to fix), real WhatsApp/SMS/push alerts
-   - [ ] Live Supabase Auth + Postgres CRUD wiring (once `.env.local` keys are added)
-3. **Version 3 (AI & Scale):**
-   - [ ] Meeting audio/notes upload → AI-drafted action points with human approval
-   - [ ] Capacity Building learning library + AI improvement suggestions
-   - [ ] Platform Admin subscription & billing management
+2. **Version 2 (Operations & Growth) — Complete:**
+   - [x] Goals & Projects (`on_track` / `at_risk` / `off_track`)
+   - [x] Configurable Industry Workflow Engine (`General`, `Fashion`, `Restaurant`, `Salon`)
+   - [x] Stock & Purchasing UI with low-stock reorder alerts & auto-expense logging
+   - [x] Customer Directory, order balances & 1-tap WhatsApp follow-ups
+   - [x] 1-Page **Weekly Review** (overall health score, 3 things to fix, Print/PDF export, WhatsApp flag alerts)
+3. **Version 3 (AI & Scale) — Complete:**
+   - [x] Meeting notes/transcript → **Groq Free Tier AI** action drafting with human approval before creating tasks
+   - [x] Capacity Building Learning Library + **Groq AI** coaching suggestions from check-ins/flags/sales
+   - [x] Platform Admin businesses, subscription tiers & lesson publishing panel
+4. **Go-Live User Tasks:**
+   - [ ] Create Supabase project, run `supabase/migrations/0002_business_desk_v1.sql`, add keys to Vercel/`.env.local`
+   - [ ] Create free Groq API key (`GROQ_API_KEY`) for live AI meeting drafting & coaching
+   - [ ] Connect GitHub repo to Vercel Free Hobby Tier + point custom domain & Resend SMTP

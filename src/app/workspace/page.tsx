@@ -8,6 +8,9 @@ import { DeskHomeView } from "@/components/desk/DeskHomeView";
 import { DeskTasksView } from "@/components/desk/DeskTasksView";
 import { DeskCheckInView } from "@/components/desk/DeskCheckInView";
 import { DeskMoneyView } from "@/components/desk/DeskMoneyView";
+import { DeskOperationsView } from "@/components/desk/DeskOperationsView";
+import { DeskReviewView } from "@/components/desk/DeskReviewView";
+import { DeskGrowthView } from "@/components/desk/DeskGrowthView";
 import { DeskTeamView } from "@/components/desk/DeskTeamView";
 import { useBusinessDesk } from "@/context/BusinessDeskStore";
 
@@ -41,6 +44,9 @@ export default function WorkspacePage() {
       {activeTab === "tasks" && <DeskTasksView />}
       {activeTab === "checkin" && <DeskCheckInView />}
       {activeTab === "money" && <DeskMoneyView />}
+      {activeTab === "operations" && <DeskOperationsView />}
+      {activeTab === "review" && <DeskReviewView />}
+      {activeTab === "growth" && <DeskGrowthView />}
       {activeTab === "team" && <DeskTeamView />}
     </DeskShell>
   );

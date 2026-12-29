@@ -2,6 +2,7 @@ import { INDUSTRY_TEMPLATES } from "@/lib/industry-templates";
 import type {
   Business,
   CustomRole,
+  CustomerRecord,
   DailyCheckIn,
   DeskAuditLog,
   DeskExpense,
@@ -9,8 +10,12 @@ import type {
   DeskTask,
   DeskUser,
   Goal,
+  LessonItem,
+  MeetingRecord,
   Membership,
   Project,
+  PurchaseRecord,
+  StockItem,
 } from "@/types/business-desk";
 
 const h = (offsetHours: number) =>
@@ -433,5 +438,153 @@ export const SEED_DESK_AUDIT_LOGS: DeskAuditLog[] = [
     entityId: "t-zara-4",
     summary: "Musa Ibrahim completed 'Verify fabric inventory & reorder black silk lining' with proof",
     createdAt: h(-26),
+  },
+];
+
+export const SEED_STOCK_ITEMS: StockItem[] = [
+  {
+    id: "stk-1",
+    businessId: "biz-zara-atelier",
+    name: "Black Silk Lining (Rolls)",
+    quantity: 3,
+    unit: "rolls",
+    reorderLevel: 5, // Triggers low-stock alert!
+    updatedAt: h(-12),
+  },
+  {
+    id: "stk-2",
+    businessId: "biz-zara-atelier",
+    name: "Invisible Zippers (22-inch)",
+    quantity: 14,
+    unit: "pcs",
+    reorderLevel: 25, // Triggers low-stock alert!
+    updatedAt: h(-8),
+  },
+  {
+    id: "stk-3",
+    businessId: "biz-zara-atelier",
+    name: "Bridal Beaded Lace Yards",
+    quantity: 32,
+    unit: "yards",
+    reorderLevel: 15,
+    updatedAt: h(-20),
+  },
+  {
+    id: "stk-4",
+    businessId: "biz-bistro-lagos",
+    name: "Takeaway Kraft Grill Boxes",
+    quantity: 40,
+    unit: "packs",
+    reorderLevel: 60,
+    updatedAt: h(-6),
+  },
+];
+
+export const SEED_PURCHASES: PurchaseRecord[] = [
+  {
+    id: "pur-1",
+    businessId: "biz-zara-atelier",
+    stockItemId: "stk-3",
+    description: "20 yards Ivory Bridal Beaded Lace — Balogun Market",
+    quantity: 20,
+    totalCost: 420_000,
+    receiptNote: "Receipt #BM-441",
+    recordedBy: "u-zara",
+    purchasedAt: h(-72),
+  },
+];
+
+export const SEED_CUSTOMERS: CustomerRecord[] = [
+  {
+    id: "cust-1",
+    businessId: "biz-zara-atelier",
+    fullName: "Mrs. Folake Balogun",
+    phone: "+2348023344556",
+    email: "folake.balogun@example.com",
+    notes: "Bridal reception client — prefers morning fittings. ₦650k balance due on pickup.",
+    followUpDate: d(1),
+    createdAt: h(-140),
+  },
+  {
+    id: "cust-2",
+    businessId: "biz-zara-atelier",
+    fullName: "Chief (Mrs.) Nkechi Obi",
+    phone: "+2348039988776",
+    notes: "VIP repeat buyer (4 orders this year). Ask for December referrals.",
+    followUpDate: d(3),
+    createdAt: h(-200),
+  },
+  {
+    id: "cust-3",
+    businessId: "biz-zara-atelier",
+    fullName: "Bisi Oladipo Event Group",
+    phone: "+2348051122334",
+    notes: "6-piece Aso-Ebi group order — confirm final measurements Friday.",
+    followUpDate: d(0),
+    createdAt: h(-30),
+  },
+];
+
+export const SEED_MEETINGS: MeetingRecord[] = [
+  {
+    id: "mtg-1",
+    businessId: "biz-zara-atelier",
+    title: "Monday Workshop & Delivery Standup",
+    notesText:
+      "Musa needs to finish Mrs. Balogun reception dress beadwork by Thursday. Adaeze will call all 6 Aso-Ebi clients for final balance reminders. Tunde to reorder black silk lining and zippers before Friday.",
+    draftActions: [
+      {
+        id: "da-1",
+        title: "Complete Mrs. Balogun reception dress beadwork and upload QC photo",
+        suggestedOwnerName: "Musa Ibrahim",
+        dueInDays: 2,
+        approved: true,
+      },
+      {
+        id: "da-2",
+        title: "Call all 6 Aso-Ebi clients for balance payment dates",
+        suggestedOwnerName: "Adaeze Eze",
+        dueInDays: 1,
+        approved: false,
+      },
+    ],
+    createdBy: "u-zara",
+    createdAt: h(-18),
+  },
+];
+
+export const SEED_LESSONS: LessonItem[] = [
+  {
+    id: "les-1",
+    industry: "all",
+    category: "sales",
+    title: "How to Keep Cash Collected Above 90% Every Month",
+    summary: "Simple 60% deposit policy, polite 48-hour balance follow-up scripts, and avoiding silent credit traps.",
+    format: "video",
+    durationMinutes: 12,
+    isPublished: true,
+    createdAt: h(-240),
+  },
+  {
+    id: "les-2",
+    industry: "all",
+    category: "leadership",
+    title: "Running a 5-Minute Daily Closing Check-In That Builds Ownership",
+    summary: "How managers coach blockers without micromanaging — and why every reschedule needs a logged reason.",
+    format: "reading",
+    durationMinutes: 7,
+    isPublished: true,
+    createdAt: h(-180),
+  },
+  {
+    id: "les-3",
+    industry: "fashion",
+    category: "industry_skill",
+    title: "Zero Late Fittings: Workshop Queue & Fabric Reorder Buffers",
+    summary: "Preventing last-minute fabric shortages and sequencing cutting, sewing, and QC proof.",
+    format: "video",
+    durationMinutes: 15,
+    isPublished: true,
+    createdAt: h(-120),
   },
 ];

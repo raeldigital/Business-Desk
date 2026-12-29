@@ -1,10 +1,10 @@
 # Business Desk
 
-> **By The Refinery** — Multi-tenant business operations, accountability, sales health, and daily management platform for any business in any industry.
+> **By The Refinery** — Multi-tenant business operations, daily check-ins, escalation flags, sales health, stock, customers, weekly review, and Groq AI action drafting for any business in any industry.
 
-See **[PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md)** for the full developer blueprint, exact formulas, role dashboards, escalation rules, data entities, and V1 → V2 → V3 build order.
+See **[PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md)** for full architecture, exact formulas, role dashboards, RLS rules, and roadmap.
 
-## Quick Start (Local Development)
+## Quick Start
 
 ```bash
 npm install
@@ -13,13 +13,9 @@ npm run dev
 
 Open `http://localhost:3000`.
 
-## Current State
+## Production Deployment ($0 Free-Tier Stack)
 
-- Next.js 16 (App Router, TypeScript) + Tailwind CSS v4 + Supabase SSR scaffold is in place with The Refinery brand identity (`public/brand/logo.jpg`).
-- **Next step:** Refactor and implement **Business Desk Version 1** following the roadmap in `PROJECT_CONTEXT.md` (4-step business onboarding, worker invites, daily closing check-ins, escalation flags, Sales Health formula, expenses/cash/profit, and Supabase RLS).
-
-## Connecting Live Supabase & Custom Domain
-
-1. Copy `.env.example` to `.env.local` and add your Supabase project URL and publishable key.
-2. Run the SQL migration in `supabase/migrations/` inside your Supabase SQL Editor.
-3. Import this repo into **Vercel (Free Hobby Tier)** and attach your custom domain.
+1. **Supabase Free Tier:** Create a project, run `supabase/migrations/0002_business_desk_v1.sql` in the SQL Editor, and copy your Project URL + Publishable Key.
+2. **Groq Free Tier AI:** Get a free API key at https://console.groq.com/keys (`GROQ_API_KEY`) for AI meeting action drafting and weekly coaching suggestions (`llama-3.3-70b-versatile`).
+3. **Vercel Free Hobby Tier:** Import `https://github.com/raeldigital/Business-Desk`, paste env vars from `.env.example`, and connect your custom domain.
+4. **Resend Free Tier (Optional):** Connect your custom domain (3,000 emails/month free) as Custom SMTP in Supabase Auth.

@@ -11,6 +11,7 @@ import React, {
 import {
   SEED_BUSINESSES,
   SEED_CHECK_INS,
+  SEED_CUSTOMERS,
   SEED_DESK_AUDIT_LOGS,
   SEED_DESK_EXPENSES,
   SEED_DESK_GOALS,
@@ -19,13 +20,18 @@ import {
   SEED_DESK_ROLES,
   SEED_DESK_TASKS,
   SEED_DESK_USERS,
+  SEED_LESSONS,
+  SEED_MEETINGS,
   SEED_MEMBERSHIPS,
+  SEED_PURCHASES,
+  SEED_STOCK_ITEMS,
 } from "@/lib/business-desk-seed";
 import { computeLiveFlags } from "@/lib/business-health";
 import { INDUSTRY_TEMPLATES } from "@/lib/industry-templates";
 import type {
   BaseRoleType,
   Business,
+  CustomerRecord,
   CustomRole,
   DailyCheckIn,
   DeskAuditLog,
@@ -34,12 +40,17 @@ import type {
   DeskSaleOrder,
   DeskTask,
   DeskUser,
+  DraftMeetingAction,
   EscalationFlag,
   Goal,
   IndustryKey,
+  LessonItem,
+  MeetingRecord,
   Membership,
   PaymentEntry,
   Project,
+  PurchaseRecord,
+  StockItem,
   TaskRepeat,
   TaskStatus,
 } from "@/types/business-desk";
@@ -59,6 +70,11 @@ interface DeskState {
   checkIns: DailyCheckIn[];
   orders: DeskSaleOrder[];
   expenses: DeskExpense[];
+  stockItems: StockItem[];
+  purchases: PurchaseRecord[];
+  customers: CustomerRecord[];
+  meetings: MeetingRecord[];
+  lessons: LessonItem[];
   auditLogs: DeskAuditLog[];
   clearedFlags: Record<string, { reason: string; clearedAt: string }>;
 }
@@ -75,6 +91,11 @@ const DEFAULT_DESK_STATE: DeskState = {
   checkIns: SEED_CHECK_INS,
   orders: SEED_DESK_ORDERS,
   expenses: SEED_DESK_EXPENSES,
+  stockItems: SEED_STOCK_ITEMS,
+  purchases: SEED_PURCHASES,
+  customers: SEED_CUSTOMERS,
+  meetings: SEED_MEETINGS,
+  lessons: SEED_LESSONS,
   auditLogs: SEED_DESK_AUDIT_LOGS,
   clearedFlags: {},
 };
@@ -184,6 +205,19 @@ interface BusinessDeskContextValue extends DeskState {
   createGoal: (title: string, description: string, periodDays: number, targetAmount?: number) => void;
   createProject: (goalId: string, title: string, description: string, phase: string, dueDate: string) => void;
 
+  // V2: Stock, Purchases & Customers
+  createStockItem: (name: string, quantity: number, unit: string, reorderLevel: number) => void;
+  adjustStockQuantity: (stockItemId: string, delta: number, reason: string) => void;
+  recordPurchase: (description: string, quantity: number, totalCost: number, stockItemId?: string, receiptNote?: string) => void;
+  createCustomer: (fullName: string, phone: string, notes?: string, followUpDate?: string) => void;
+  updateCustomerFollowUp: (customerId: string, followUpDate: string) => void;
+
+  // V3: Meetings (Groq AI), Lessons & Platform Admin Subscriptions
+  saveMeetingWithDrafts: (title: string, notesText: string, drafts: Omit<DraftMeetingAction, "id" | "approved">[]) => void;
+  approveMeetingActionToTask: (meetingId: string, draftId: string, ownerId: string) => void;
+  publishLesson: (title: string, summary: string, category: LessonItem["category"], industry: LessonItem["industry"], format: LessonItem["format"], durationMinutes: number) => void;
+  updateSubscriptionTier: (businessId: string, tier: Business["subscriptionTier"]) => void;
+
   resetDemoState: () => void;
 }
 
@@ -213,9 +247,17 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
     try {
       const raw = window.localStorage.getItem(STORE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as DeskState;
+        const parsed = JSON.parse(raw) as Partial<DeskState>;
         if (parsed && Array.isArray(parsed.businesses)) {
-          setState(parsed);
+          setState({
+            ...DEFAULT_DESK_STATE,
+            ...parsed,
+            stockItems: parsed.stockItems ?? SEED_STOCK_ITEMS,
+            purchases: parsed.purchases ?? SEED_PURCHASES,
+            customers: parsed.customers ?? SEED_CUSTOMERS,
+            meetings: parsed.meetings ?? SEED_MEETINGS,
+            lessons: parsed.lessons ?? SEED_LESSONS,
+          });
         }
       }
       const savedUid = window.localStorage.getItem(SESSION_KEY);
@@ -1126,6 +1168,247 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
     [activeBusiness]
   );
 
+  const createStockItem = useCallback(
+    (name: string, quantity: number, unit: string, reorderLevel: number) => {
+      if (!activeBusiness || !name.trim()) return;
+      const item: StockItem = {
+        id: uid("stk"),
+        businessId: activeBusiness.id,
+        name: name.trim(),
+        quantity: Math.max(0, quantity),
+        unit: unit.trim() || "pcs",
+        reorderLevel: Math.max(0, reorderLevel),
+        updatedAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        stockItems: [item, ...prev.stockItems],
+        auditLogs: [
+          appendLog(activeBusiness.id, "stock", item.id, `Added stock item "${item.name}" (${item.quantity} ${item.unit}, reorder at ${item.reorderLevel}).`),
+          ...prev.auditLogs,
+        ],
+      }));
+    },
+    [activeBusiness, appendLog]
+  );
+
+  const adjustStockQuantity = useCallback(
+    (stockItemId: string, delta: number, reason: string) => {
+      if (!activeBusiness) return;
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const target = prev.stockItems.find((s) => s.id === stockItemId);
+        if (!target) return prev;
+        const nextQty = Math.max(0, target.quantity + delta);
+        return {
+          ...prev,
+          stockItems: prev.stockItems.map((s) =>
+            s.id === stockItemId ? { ...s, quantity: nextQty, updatedAt: nowIso } : s
+          ),
+          auditLogs: [
+            appendLog(activeBusiness.id, "stock", stockItemId, `Stock "${target.name}" ${delta >= 0 ? "+" : ""}${delta} → ${nextQty} ${target.unit} (${reason}).`),
+            ...prev.auditLogs,
+          ],
+        };
+      });
+    },
+    [activeBusiness, appendLog]
+  );
+
+  const recordPurchase = useCallback(
+    (description: string, quantity: number, totalCost: number, stockItemId?: string, receiptNote?: string) => {
+      if (!activeBusiness || !currentUser || !description.trim()) return;
+      const nowIso = new Date().toISOString();
+      const pur: PurchaseRecord = {
+        id: uid("pur"),
+        businessId: activeBusiness.id,
+        stockItemId,
+        description: description.trim(),
+        quantity: Math.max(1, quantity),
+        totalCost: Math.max(0, totalCost),
+        receiptNote: receiptNote?.trim(),
+        recordedBy: currentUser.id,
+        purchasedAt: nowIso,
+      };
+      const exp: DeskExpense = {
+        id: uid("exp"),
+        businessId: activeBusiness.id,
+        category: "Stock Purchase",
+        description: pur.description,
+        amount: pur.totalCost,
+        spentAt: nowIso,
+        isDebt: false,
+        recordedBy: currentUser.id,
+      };
+      setState((prev) => ({
+        ...prev,
+        purchases: [pur, ...prev.purchases],
+        expenses: [exp, ...prev.expenses],
+        stockItems: stockItemId
+          ? prev.stockItems.map((s) =>
+              s.id === stockItemId
+                ? { ...s, quantity: s.quantity + pur.quantity, updatedAt: nowIso }
+                : s
+            )
+          : prev.stockItems,
+        auditLogs: [
+          appendLog(activeBusiness.id, "stock", pur.id, `Recorded purchase "${pur.description}" (${activeBusiness.currency} ${pur.totalCost.toLocaleString()}).`),
+          ...prev.auditLogs,
+        ],
+      }));
+    },
+    [activeBusiness, currentUser, appendLog]
+  );
+
+  const createCustomer = useCallback(
+    (fullName: string, phone: string, notes?: string, followUpDate?: string) => {
+      if (!activeBusiness || !fullName.trim()) return;
+      const cust: CustomerRecord = {
+        id: uid("cust"),
+        businessId: activeBusiness.id,
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        notes: notes?.trim(),
+        followUpDate: followUpDate || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        customers: [cust, ...prev.customers],
+        auditLogs: [
+          appendLog(activeBusiness.id, "customer", cust.id, `Added customer ${cust.fullName}.`),
+          ...prev.auditLogs,
+        ],
+      }));
+    },
+    [activeBusiness, appendLog]
+  );
+
+  const updateCustomerFollowUp = useCallback(
+    (customerId: string, followUpDate: string) => {
+      if (!activeBusiness) return;
+      setState((prev) => ({
+        ...prev,
+        customers: prev.customers.map((c) =>
+          c.id === customerId ? { ...c, followUpDate } : c
+        ),
+      }));
+    },
+    [activeBusiness]
+  );
+
+  const saveMeetingWithDrafts = useCallback(
+    (
+      title: string,
+      notesText: string,
+      drafts: Omit<DraftMeetingAction, "id" | "approved">[]
+    ) => {
+      if (!activeBusiness || !currentUser) return;
+      const mtg: MeetingRecord = {
+        id: uid("mtg"),
+        businessId: activeBusiness.id,
+        title: title.trim() || "Team Meeting",
+        notesText: notesText.trim(),
+        draftActions: drafts.map((d) => ({ ...d, id: uid("da"), approved: false })),
+        createdBy: currentUser.id,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        meetings: [mtg, ...prev.meetings],
+        auditLogs: [
+          appendLog(activeBusiness.id, "meeting", mtg.id, `Uploaded meeting "${mtg.title}" with ${mtg.draftActions.length} AI-drafted action points.`),
+          ...prev.auditLogs,
+        ],
+      }));
+    },
+    [activeBusiness, currentUser, appendLog]
+  );
+
+  const approveMeetingActionToTask = useCallback(
+    (meetingId: string, draftId: string, ownerId: string) => {
+      if (!activeBusiness || !currentUser) return;
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        const mtg = prev.meetings.find((m) => m.id === meetingId);
+        const draft = mtg?.draftActions.find((d) => d.id === draftId);
+        if (!mtg || !draft || draft.approved) return prev;
+
+        const newTask: DeskTask = {
+          id: uid("t"),
+          businessId: activeBusiness.id,
+          title: draft.title,
+          description: `Approved from meeting: ${mtg.title}`,
+          ownerId,
+          assignedById: currentUser.id,
+          dueAt: new Date(Date.now() + draft.dueInDays * 86_400_000).toISOString(),
+          status: "not_started",
+          repeat: "none",
+          createdAt: nowIso,
+        };
+
+        return {
+          ...prev,
+          tasks: [newTask, ...prev.tasks],
+          meetings: prev.meetings.map((m) =>
+            m.id === meetingId
+              ? {
+                  ...m,
+                  approvedAt: nowIso,
+                  draftActions: m.draftActions.map((d) =>
+                    d.id === draftId ? { ...d, approved: true } : d
+                  ),
+                }
+              : m
+          ),
+          auditLogs: [
+            appendLog(activeBusiness.id, "meeting", newTask.id, `Approved meeting action "${draft.title}" as live task.`),
+            ...prev.auditLogs,
+          ],
+        };
+      });
+    },
+    [activeBusiness, currentUser, appendLog]
+  );
+
+  const publishLesson = useCallback(
+    (
+      title: string,
+      summary: string,
+      category: LessonItem["category"],
+      industry: LessonItem["industry"],
+      format: LessonItem["format"],
+      durationMinutes: number
+    ) => {
+      if (!title.trim()) return;
+      const les: LessonItem = {
+        id: uid("les"),
+        title: title.trim(),
+        summary: summary.trim(),
+        category,
+        industry,
+        format,
+        durationMinutes: Math.max(1, durationMinutes),
+        isPublished: true,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({ ...prev, lessons: [les, ...prev.lessons] }));
+    },
+    []
+  );
+
+  const updateSubscriptionTier = useCallback(
+    (businessId: string, tier: Business["subscriptionTier"]) => {
+      setState((prev) => ({
+        ...prev,
+        businesses: prev.businesses.map((b) =>
+          b.id === businessId ? { ...b, subscriptionTier: tier } : b
+        ),
+      }));
+    },
+    []
+  );
+
   const resetDemoState = useCallback(() => {
     setState(DEFAULT_DESK_STATE);
     if (typeof window !== "undefined") {
@@ -1170,6 +1453,15 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
       createExpense,
       createGoal,
       createProject,
+      createStockItem,
+      adjustStockQuantity,
+      recordPurchase,
+      createCustomer,
+      updateCustomerFollowUp,
+      saveMeetingWithDrafts,
+      approveMeetingActionToTask,
+      publishLesson,
+      updateSubscriptionTier,
       resetDemoState,
     }),
     [
@@ -1208,6 +1500,15 @@ export function BusinessDeskProvider({ children }: { children: React.ReactNode }
       createExpense,
       createGoal,
       createProject,
+      createStockItem,
+      adjustStockQuantity,
+      recordPurchase,
+      createCustomer,
+      updateCustomerFollowUp,
+      saveMeetingWithDrafts,
+      approveMeetingActionToTask,
+      publishLesson,
+      updateSubscriptionTier,
       resetDemoState,
     ]
   );

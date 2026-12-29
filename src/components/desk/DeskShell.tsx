@@ -10,16 +10,27 @@ import {
   ChevronDown,
   ClipboardCheck,
   DollarSign,
+  FileBarChart2,
   Globe,
   LayoutDashboard,
   LogOut,
+  Package,
   RotateCcw,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { RefineryLogo } from "@/components/brand/RefineryLogo";
 import { useBusinessDesk } from "@/context/BusinessDeskStore";
 
-export type DeskTab = "home" | "tasks" | "checkin" | "money" | "team";
+export type DeskTab =
+  | "home"
+  | "tasks"
+  | "checkin"
+  | "money"
+  | "operations"
+  | "review"
+  | "growth"
+  | "team";
 
 interface DeskShellProps {
   activeTab: DeskTab;
@@ -58,13 +69,16 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
     { id: "home", label: "Dashboard", short: "Home", icon: LayoutDashboard },
     {
       id: "tasks",
-      label: "Tasks & Projects",
+      label: "Tasks & Flags",
       short: "Tasks",
       icon: CheckSquare,
       badge: openFlagsCount > 0 ? openFlagsCount : undefined,
     },
     { id: "checkin", label: "Daily Check-In", short: "Check-In", icon: ClipboardCheck },
     { id: "money", label: "Orders & Money", short: "Money", icon: DollarSign },
+    { id: "operations", label: "Stock & Clients", short: "Stock", icon: Package },
+    { id: "review", label: "Weekly Review", short: "Review", icon: FileBarChart2 },
+    { id: "growth", label: "AI & Learning", short: "AI", icon: Sparkles },
     { id: "team", label: "Team & Rules", short: "Team", icon: Users },
   ];
 
@@ -274,8 +288,8 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
           {children}
         </main>
 
-        {/* Mobile Bottom Nav */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-[#131624] border-t border-white/10 px-1 py-1.5 flex items-center justify-around z-30">
+        {/* Mobile Bottom Nav (scrollable for all tabs on small screens) */}
+        <nav className="no-print lg:hidden fixed bottom-0 inset-x-0 bg-[#131624] border-t border-white/10 px-1 py-1.5 flex items-center justify-start sm:justify-around overflow-x-auto gap-1 z-30">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -283,7 +297,7 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
               <button
                 key={item.id}
                 onClick={() => onSelectTab(item.id)}
-                className={`relative flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-semibold min-h-[44px] ${
+                className={`relative flex flex-col items-center justify-center py-1 px-3 rounded-xl text-[10px] font-semibold min-h-[44px] shrink-0 ${
                   active ? "text-[#E6C97A]" : "text-slate-400"
                 }`}
               >

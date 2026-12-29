@@ -23,8 +23,15 @@ function LandingInner() {
   const router = useRouter();
   const params = useSearchParams();
   const previewPublic = params.get("public") === "1";
-  const { hydrated, currentUser, users, memberships, businesses, roles, signInById } =
-    useBusinessDesk();
+  const {
+    hydrated,
+    currentUser,
+    users,
+    memberships,
+    businesses,
+    roles,
+    signInById,
+  } = useBusinessDesk();
 
   useEffect(() => {
     if (hydrated && currentUser && !previewPublic) {
@@ -83,7 +90,8 @@ function LandingInner() {
         <div
           className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[720px] h-[360px] rounded-full opacity-20 blur-3xl"
           style={{
-            background: "radial-gradient(circle, #C59B47 0%, rgba(197,155,71,0) 70%)",
+            background:
+              "radial-gradient(circle, #C59B47 0%, rgba(197,155,71,0) 70%)",
           }}
         />
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-12 gap-12 items-center">
@@ -101,10 +109,11 @@ function LandingInner() {
             </h1>
 
             <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-              <strong>Business Desk</strong> gives every business owner and worker
-              their own dashboard to delegate tasks, submit daily closing
+              <strong>Business Desk</strong> gives every business owner and
+              worker their own dashboard to delegate tasks, submit daily closing
               check-ins, catch missed deadlines with automatic escalation flags,
-              and track real money collected vs. target.
+              track stock &amp; customers, and measure real money collected vs.
+              target.
             </p>
 
             <div className="flex flex-wrap gap-3 pt-1">
@@ -129,19 +138,19 @@ function LandingInner() {
               <div className="flex items-center justify-between mb-3">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-wider text-[#DCBA6A]">
-                    Try Interactive V1 Demo
+                    Live Workspace Access
                   </p>
                   <h2 className="text-lg font-bold text-white">
-                    Jump Into Any Dashboard
+                    Preview Any Role Dashboard
                   </h2>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                  Fashion + Restaurant
+                  V1 + V2 + V3
                 </span>
               </div>
               <p className="text-xs text-slate-300 mb-4">
-                Test Zara Bello Atelier (owner hides money from workshop staff,
-                consultant granted access) or Tunde (1 login across 2 businesses):
+                Explore Zara Bello Atelier (Fashion), Lekki Grill (Restaurant),
+                multi-business login, and Platform Admin:
               </p>
 
               <div className="space-y-2">
@@ -194,7 +203,6 @@ function LandingInner() {
         </div>
       </section>
 
-      {/* Industry Templates Section */}
       <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
         <div className="text-center max-w-2xl mx-auto mb-10">
           <span className="text-xs font-bold uppercase tracking-widest text-[#9A7428]">
@@ -217,14 +225,14 @@ function LandingInner() {
                 {tpl.tagline}
               </p>
               <p className="text-[11px] text-slate-400 mt-3">
-                {tpl.defaultRoles.length} roles · {tpl.sampleTasks.length} starter tasks
+                {tpl.defaultRoles.length} roles · {tpl.sampleTasks.length}{" "}
+                starter tasks
               </p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Core Rules Strip */}
       <section className="py-14 bg-[#1E2235] text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-6 text-sm">
           {[
@@ -254,7 +262,9 @@ function LandingInner() {
               <div key={f.title} className="space-y-2">
                 <Icon className="w-5 h-5 text-[#DCBA6A]" />
                 <h3 className="font-bold">{f.title}</h3>
-                <p className="text-xs text-slate-300 leading-relaxed">{f.desc}</p>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {f.desc}
+                </p>
               </div>
             );
           })}
