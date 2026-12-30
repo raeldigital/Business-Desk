@@ -778,7 +778,7 @@ export function BusinessDeskProvider({
   const createTask = useCallback(
     async (input: CreateTaskInput) => {
       if (!sb || !activeBusiness || !authUserId) return;
-      const { data } = await sb
+      const { data, error } = await sb
         .from("desk_tasks")
         .insert({
           business_id: activeBusiness.id,
@@ -794,6 +794,10 @@ export function BusinessDeskProvider({
         })
         .select("id")
         .single();
+      if (error) {
+        setLastError(`Could not create task: ${error.message}`);
+        return;
+      }
       if (data) {
         await writeAuditLog(
           sb,
@@ -817,7 +821,7 @@ export function BusinessDeskProvider({
       proofUrl?: string
     ) => {
       if (!sb || !activeBusiness || !authUserId) return;
-      await sb
+      const { error } = await sb
         .from("desk_tasks")
         .update({
           status,
@@ -826,6 +830,10 @@ export function BusinessDeskProvider({
           completed_at: status === "done" ? new Date().toISOString() : null,
         })
         .eq("id", taskId);
+      if (error) {
+        setLastError(`Could not update task: ${error.message}`);
+        return;
+      }
       await writeAuditLog(
         sb,
         activeBusiness.id,
@@ -900,7 +908,7 @@ export function BusinessDeskProvider({
       const actualTasksTotal = myBizTasks.length;
       const actualTasksDone = myBizTasks.filter((t) => t.status === "done").length;
 
-      await sb.from("daily_check_ins").upsert(
+      const { error } = await sb.from("daily_check_ins").upsert(
         {
           business_id: activeBusiness.id,
           user_id: authUserId,
@@ -913,6 +921,10 @@ export function BusinessDeskProvider({
         },
         { onConflict: "business_id,user_id,check_in_date" }
       );
+      if (error) {
+        setLastError(`Could not save check-in: ${error.message}`);
+        return;
+      }
       await refreshWorkspace();
     },
     [sb, activeBusiness, authUserId, snapshot.tasks, refreshWorkspace]
@@ -924,7 +936,7 @@ export function BusinessDeskProvider({
       if (!sb || !activeBusiness || !authUserId) return;
       const stageId =
         input.stageId || activeBusiness.workflowStages[0]?.id || "order";
-      const { data: ord } = await sb
+      const { data: ord, error: ordErr } = await sb
         .from("desk_orders")
         .insert({
           business_id: activeBusiness.id,
@@ -937,15 +949,22 @@ export function BusinessDeskProvider({
         })
         .select("id")
         .single();
+      if (ordErr) {
+        setLastError(`Could not save order: ${ordErr.message}`);
+        return;
+      }
 
       if (ord && input.initialPayment > 0) {
-        await sb.from("desk_payments").insert({
+        const { error: payErr } = await sb.from("desk_payments").insert({
           business_id: activeBusiness.id,
           order_id: ord.id,
           amount: Math.min(input.totalAmount, input.initialPayment),
           method: input.method,
           recorded_by: authUserId,
         });
+        if (payErr) {
+          setLastError(`Order saved, but payment failed: ${payErr.message}`);
+        }
       }
       if (ord) {
         await writeAuditLog(

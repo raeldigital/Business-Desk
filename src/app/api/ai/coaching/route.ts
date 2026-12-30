@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 interface CoachingPayload {
   businessName: string;
@@ -53,6 +54,17 @@ function fallbackSuggestions(p: CoachingPayload) {
 
 export async function POST(req: Request) {
   try {
+    // Require authenticated Supabase session when backend is configured
+    const sb = await createSupabaseServerClient();
+    if (sb) {
+      const {
+        data: { user },
+      } = await sb.auth.getUser();
+      if (!user) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+    }
+
     const payload = (await req.json()) as CoachingPayload;
     const apiKey = process.env.GROQ_API_KEY;
     const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";

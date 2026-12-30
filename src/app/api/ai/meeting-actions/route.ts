@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 interface DraftActionOutput {
   title: string;
@@ -49,6 +50,17 @@ function fallbackExtractActions(
 
 export async function POST(req: Request) {
   try {
+    // Require authenticated Supabase session when backend is configured
+    const sb = await createSupabaseServerClient();
+    if (sb) {
+      const {
+        data: { user },
+      } = await sb.auth.getUser();
+      if (!user) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+    }
+
     const body = (await req.json()) as {
       title?: string;
       notes?: string;
