@@ -109,7 +109,8 @@ Built as **one configurable workflow engine** (stages, roles, fields stored as d
 - **Core Entities (17):** `business`, `user`, `membership`, `role`, `goal`, `project`, `task`, `check_in`, `flag`, `order`, `stock_item`, `purchase`, `customer`, `payment`, `expense`, `meeting`, `lesson` (+ `audit_log` for orders, payments, stock, deadlines, and flag reschedule reasons).
 - **Performance:** Mobile-first & **weak-internet friendly** (minimal JS bundle, optimistic UI, concise payloads).
 - **Privacy & Legal:** Personal data handling compliant with the **Nigeria Data Protection Act (NDPA) 2023** (explicit consent, strict server-side multi-tenant isolation, auditability, user access/export/deletion paths).
-- **Zero-Cost Hosting Stack (\$0/mo besides Domain + Email):** Next.js App Router on Vercel Hobby + Supabase Free Tier (Auth, Postgres RLS, Storage) + Resend Free Tier (3,000 emails/mo on custom domain).
+- **Zero-Cost Hosting Stack (\$0/mo):** Next.js App Router on Vercel Hobby + Supabase Free Tier (Auth, Postgres RLS, Storage) + Resend Free Tier (3,000 emails/mo on `businessconsult@refinery.sbs`).
+- **Live Subdomain & Email:** `https://businessconsult.refinery.sbs` · `businessconsult@refinery.sbs`.
 
 ---
 
