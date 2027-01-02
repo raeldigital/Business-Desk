@@ -205,7 +205,13 @@ function LandingInner() {
             <ShieldCheck className="w-4 h-4 text-[#DCBA6A]" />
             <span>Business Desk · Built by The Refinery Transformation</span>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              href="mailto:businessconsult@refinery.sbs"
+              className="hover:text-white underline"
+            >
+              businessconsult@refinery.sbs
+            </a>
             <span className="inline-flex items-center gap-1">
               <Users className="w-3.5 h-3.5" /> Multi-business single login
             </span>

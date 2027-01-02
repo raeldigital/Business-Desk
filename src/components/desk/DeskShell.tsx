@@ -197,6 +197,18 @@ export function DeskShell({ activeTab, onSelectTab, children }: DeskShellProps) 
               />
             </button>
 
+            <button
+              onClick={async () => {
+                await signOut();
+                router.push("/login");
+              }}
+              className="lg:hidden p-2 rounded-xl border border-slate-200 bg-white hover:bg-red-50 text-red-600"
+              title="Sign Out"
+              aria-label="Sign Out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+
             <div className="inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white">
               <span className="h-7 w-7 rounded-lg bg-[#1E2235] text-[#E6C97A] text-xs font-bold flex items-center justify-center">
                 {currentUser.avatarInitials}

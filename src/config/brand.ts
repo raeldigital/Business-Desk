@@ -1,7 +1,10 @@
 export const BRAND = {
   name: "THE REFINERY",
   tagline: "TRANSFORMATION",
-  systemName: "The Refinery Work System",
+  systemName: "Business Desk",
+  domain: "businessconsult.refinery.sbs",
+  url: "https://businessconsult.refinery.sbs",
+  supportEmail: "businessconsult@refinery.sbs",
   founderName: "Abiola Samuel Omolayo",
   founderTitle: "Founder & CEO, The Refinery",
   logoUrl: "/brand/logo.jpg",

@@ -61,8 +61,14 @@ export default function PrivacyPage() {
               <p>
                 You have the right to access, correct, export, or request
                 deletion of your personal data, and to withdraw consent at any
-                time by contacting your business owner or The Refinery
-                administrator.
+                time by contacting your business owner or emailing{" "}
+                <a
+                  href="mailto:businessconsult@refinery.sbs"
+                  className="underline font-semibold text-[#1E2235]"
+                >
+                  businessconsult@refinery.sbs
+                </a>
+                .
               </p>
             </section>
           </div>

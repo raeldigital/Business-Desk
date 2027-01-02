@@ -14,6 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://businessconsult.refinery.sbs"),
   title: "Business Desk | By The Refinery Transformation",
   description:
     "Track your business work, daily check-ins, escalation flags, sales health, orders, expenses, and team responsibilities — built for any industry.",
